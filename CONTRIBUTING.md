@@ -884,6 +884,96 @@ schema differs. With the toggle off, or any of those three missing, it logs
 why it's skipping and exits cleanly — it never errors a build over a missing
 or misconfigured LLM endpoint.
 
+### Accessibility testing (axe-core)
+
+`utils.AccessibilityChecker` runs an [axe-core](https://github.com/dequelabs/axe-core-maven-html)
+scan (`com.deque.html.axe-core:selenium`) against the current page and
+filters the result down to violations at or above the impact levels this
+project treats as build-relevant. `steps.AccessibilitySteps` exposes it as a
+single generic step:
+
+```gherkin
+@web @a11y
+Scenario: The login page has no critical accessibility violations
+  Given the user is on the login page
+  Then the page should have no critical accessibility violations
+```
+
+- **Rule set**: `a11yTags` (`config/dev.properties`) — axe-core's own tag
+  names, comma-separated. Default: `wcag2a,wcag2aa,wcag21aa,best-practice`.
+- **Impact level**: `a11yFailImpacts` — which impact levels actually fail the
+  step's assertion. Default: `critical,serious` — anything axe-core finds
+  below that (e.g. `moderate`/`minor`) is still in the attached report, it
+  just doesn't fail the scenario.
+- **Allure report**: every violation axe-core found (not just the
+  fail-worthy ones) is attached as a JSON file — "Accessibility Violations
+  (axe-core)" — by `hooks.Hooks#attachAccessibilityReport` (`@After("@a11y")`),
+  regardless of whether the scenario passed or failed, so a borderline
+  (`moderate`) issue below the fail threshold is still visible for review.
+- **Dedicated suite**: tag any accessibility scenario `@a11y` alongside its
+  platform tag (`@web @a11y`) — see `GHERKIN_GUIDE.md`'s suite tags table.
+  Run just that suite with `-Pa11y` or
+  `-Dcucumber.filter.tags="@a11y"` (see `src/test/resources/features/accessibility.feature`
+  for the two scenarios covering this suite's key pages today — the login
+  page and the secure area reached after logging in).
+
+### Visual regression testing (AShot)
+
+`utils.VisualRegressionChecker` takes a page/element screenshot via
+[AShot](https://github.com/pazone/ashot) (`ru.yandex.qatools.ashot:ashot`)
+and pixel-diffs it against a committed baseline image. **Open source** was
+chosen over a paid Applitools/Percy-style service — no extra account, no
+per-run cost, but also no hosted dashboard, so baseline storage/approval is
+handled as plain files instead:
+
+- **Baseline storage**: `src/test/resources/visual-baselines/<name>.png` —
+  committed to git like any other test fixture.
+- **Approval process**: there's no separate UI — a baseline is approved the
+  same way as any other code change, as a diff in a pull request.
+  - A baseline that doesn't exist yet is created automatically on first run
+    (nothing to compare against) — the scenario **passes**, but the new PNG
+    still needs a human to look at and commit.
+  - To intentionally replace an existing baseline after a real UI change,
+    re-run with `updateVisualBaselines=true` (`config/dev.properties` or
+    `-DupdateVisualBaselines=true`), then review and commit the changed
+    file(s) — leave this `false` day to day, or a real regression would
+    silently become the new "correct" baseline instead of failing.
+
+```gherkin
+@web @visual
+Scenario: The login page matches its visual baseline
+  Given the user is on the login page
+  Then the page should match its visual baseline "login-page"
+```
+
+- **Page or element**: `the page should match its visual baseline "<name>"`
+  diffs the whole page; `the "<css selector>" element should match its
+  visual baseline "<name>"` diffs just that element (a raw CSS selector,
+  not a page-object reference — a deliberate, generic utility step usable
+  against any page, the same pattern as `steps.NetworkMockSteps`' `the user
+  visits "<url>"`).
+- **Ignoring dynamic areas** (dates, ads, anything that legitimately
+  changes between runs): add `ignoring:` plus a single-column data table of
+  CSS selectors —
+
+  ```gherkin
+  Then the page should match its visual baseline "dynamic-content-page" ignoring:
+    | #content |
+  ```
+
+  See `src/test/resources/features/visual_regression.feature` for a real
+  example against a page whose own content is randomised on every load.
+- **Tolerance**: `visualDiffThreshold` (`config/dev.properties`) — max
+  differing pixels still counted as a match, for anti-aliasing/font-render
+  noise between runs/machines. Default `0` (any detected difference fails).
+- **Allure report**: on a real (non-baseline-creating) comparison, the
+  baseline, actual, and (if it didn't match) marked-diff PNGs are all
+  attached to Allure by `hooks.Hooks#attachVisualRegressionReport`
+  (`@After("@visual")`) — whether the scenario passed or failed.
+- **Dedicated suite**: tag any visual scenario `@visual` alongside its
+  platform tag (`@web @visual`) — see `GHERKIN_GUIDE.md`'s suite tags table.
+  Run just that suite with `-Pvisual` or `-Dcucumber.filter.tags="@visual"`.
+
 ### Step definitions
 
 Add a `<Feature>Steps.java` class under `steps/` — it's auto-discovered

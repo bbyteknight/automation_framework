@@ -29,6 +29,8 @@ to spin up. Never combine two platform tags on the same scenario (e.g.
 | `@regression` | Full coverage — run on a schedule / before release |
 | `@wip` | Work in progress — excluded from CI by default |
 | `@flaky` | Known-unstable — excluded from the pass/fail gate, tracked for fixing (see [`FLAKY_TESTS.md`](FLAKY_TESTS.md)) |
+| `@a11y` | Accessibility (axe-core) scenario — combine with `@web` (e.g. `@web @a11y`). `hooks.Hooks` attaches the full axe-core violation report to Allure for any scenario carrying this tag — see `CONTRIBUTING.md` "Accessibility testing (axe-core)" |
+| `@visual` | Visual regression (AShot) scenario — combine with `@web` (e.g. `@web @visual`). `hooks.Hooks` attaches the baseline/actual/diff PNGs to Allure for any scenario carrying this tag — see `CONTRIBUTING.md` "Visual regression testing (AShot)" |
 
 Example:
 
@@ -53,9 +55,15 @@ mvn test -Dcucumber.filter.tags="@web and @regression and not @flaky"
 
 # Everything except work-in-progress (CI default)
 mvn test -Dcucumber.filter.tags="not @wip"
+
+# Accessibility suite only
+mvn test -Dcucumber.filter.tags="@a11y"
+
+# Visual regression suite only
+mvn test -Dcucumber.filter.tags="@visual"
 ```
 
-Maven profiles (`-Psmoke`, `-Pregression`, `-Papi`, `-Pweb`, `-Pmobile`) wrap
+Maven profiles (`-Psmoke`, `-Pregression`, `-Papi`, `-Pweb`, `-Pmobile`, `-Pa11y`, `-Pvisual`) wrap
 the most common expressions above as shortcuts — see
 [`README.md`](README.md#running-the-suite) for the full CLI reference
 (env, browser, headless, threads, profiles).

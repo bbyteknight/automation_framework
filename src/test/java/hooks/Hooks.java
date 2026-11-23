@@ -1,5 +1,6 @@
 package hooks;
 
+import com.deque.html.axecore.results.Results;
 import config.ConfigReader;
 import context.GlobalContext;
 import context.ScenarioContext;
@@ -17,6 +18,7 @@ import org.openqa.selenium.WebDriver;
 import reporting.AllureReportSetup;
 import reporting.FailureTriageReport;
 import testdata.ApiTestDataManager;
+import utils.AccessibilityChecker;
 import utils.CloudStatusReporter;
 import utils.DownloadManager;
 import utils.DriverFactory;
@@ -24,10 +26,14 @@ import utils.JsErrorMonitor;
 import utils.NetworkMockUtil;
 import utils.NetworkPerformanceMonitor;
 import utils.ScreenshotUtil;
+import utils.VisualRegressionChecker;
+import utils.VisualRegressionChecker.ComparisonResult;
 import utils.ZipExtractionManager;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 
 public class Hooks {
@@ -254,6 +260,48 @@ public class Hooks {
         }
         if (!failed.isEmpty()) {
             logger.warn("🔴 {} failed network response(s) during this scenario: {}", failed.size(), failed);
+        }
+    }
+
+    // No ordering dependency on the other @web @After hooks above — only reads ScenarioContext,
+    // so it doesn't matter whether the driver is still open. Scoped to @a11y (not @web) since
+    // only scenarios using "the page should have no critical accessibility violations"
+    // (steps.AccessibilitySteps) ever populate AccessibilityChecker.CONTEXT_KEY.
+    @After("@a11y")
+    public void attachAccessibilityReport(Scenario scenario) {
+        if (!scenarioContext.contains(AccessibilityChecker.CONTEXT_KEY)) {
+            return;
+        }
+        Results axeResults = scenarioContext.get(AccessibilityChecker.CONTEXT_KEY, Results.class);
+        scenario.attach(AccessibilityChecker.jsonReport(axeResults).getBytes(StandardCharsets.UTF_8),
+                "application/json", "Accessibility Violations (axe-core)");
+    }
+
+    // No ordering dependency on the other @web @After hooks — only reads ScenarioContext and
+    // files VisualRegressionChecker already wrote to disk.
+    @After("@visual")
+    public void attachVisualRegressionReport(Scenario scenario) {
+        if (!scenarioContext.contains(VisualRegressionChecker.CONTEXT_KEY)) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        List<ComparisonResult> results = scenarioContext.get(VisualRegressionChecker.CONTEXT_KEY, List.class);
+
+        for (ComparisonResult result : results) {
+            attachIfPresent(scenario, result.baselineFile(), result.name() + " — baseline");
+            attachIfPresent(scenario, result.actualFile(), result.name() + " — actual");
+            attachIfPresent(scenario, result.diffFile(), result.name() + " — diff");
+        }
+    }
+
+    private void attachIfPresent(Scenario scenario, java.nio.file.Path path, String attachmentName) {
+        if (path == null) {
+            return;
+        }
+        try {
+            scenario.attach(Files.readAllBytes(path), "image/png", attachmentName);
+        } catch (IOException e) {
+            logger.warn("⚠️ Could not attach visual regression image {}: {}", path, e.getMessage());
         }
     }
 

@@ -59,6 +59,8 @@
         <cucumber-reporting.version>5.8.1</cucumber-reporting.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
         <healenium.version>3.7.0</healenium.version>
+        <axe-core-selenium.version>4.13.0</axe-core-selenium.version>
+        <ashot.version>1.5.4</ashot.version>
         <allure.version>2.35.5</allure.version>
         <exec-maven-plugin.version>3.6.4</exec-maven-plugin.version>
         <sonar-maven-plugin.version>4.0.0.4121</sonar-maven-plugin.version>
@@ -99,6 +101,21 @@
                     <artifactId>slf4j-simple</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <!-- utils.AccessibilityChecker — axe-core accessibility scans for @a11y scenarios (see
+             CONTRIBUTING.md "Accessibility testing (axe-core)"). -->
+        <dependency>
+            <groupId>com.deque.html.axe-core</groupId>
+            <artifactId>selenium</artifactId>
+            <version>${axe-core-selenium.version}</version>
+        </dependency>
+        <!-- utils.VisualRegressionChecker — AShot page/element screenshots + pixel diffing for
+             @visual scenarios (see CONTRIBUTING.md "Visual regression testing (AShot)"). Open
+             source, chosen over a paid Applitools/Percy-style service. -->
+        <dependency>
+            <groupId>ru.yandex.qatools.ashot</groupId>
+            <artifactId>ashot</artifactId>
+            <version>${ashot.version}</version>
         </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
@@ -534,6 +551,18 @@
                 <!-- Needs an Appium server + device/emulator; not available on the current
                      CI runner (see ci.yml's platform input). -->
                 <cucumber.filter.tags>@android or @ios</cucumber.filter.tags>
+            </properties>
+        </profile>
+        <profile>
+            <id>a11y</id>
+            <properties>
+                <cucumber.filter.tags>@a11y</cucumber.filter.tags>
+            </properties>
+        </profile>
+        <profile>
+            <id>visual</id>
+            <properties>
+                <cucumber.filter.tags>@visual</cucumber.filter.tags>
             </properties>
         </profile>
         <profile>

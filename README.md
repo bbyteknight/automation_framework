@@ -50,6 +50,8 @@ sets `cucumber.filter.tags`:
 | `-Pregression` | `not @wip` | Full coverage, excludes work-in-progress |
 | `-Papi` | `@api` | REST Assured only, no browser/driver needed |
 | `-Pweb` | `@web` | Browser/Selenium only (same as the default) |
+| `-Pa11y` | `@a11y` | Accessibility (axe-core) scenarios — see `CONTRIBUTING.md` "Accessibility testing (axe-core)" |
+| `-Pvisual` | `@visual` | Visual regression (AShot) scenarios — see `CONTRIBUTING.md` "Visual regression testing (AShot)" |
 | `-Pmobile` | `@android or @ios` | Needs a running Appium server + device/emulator — not available on the current CI runner |
 | `-Pdesktop` | `@desktop` | Needs a Windows host + Appium server + NovaWindows driver, and `-Dplatform=windows` (see `DESKTOP_AUTOMATION_SETUP.md`) — not available on the current CI runner |
 
