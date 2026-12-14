@@ -1,0 +1,45 @@
+# Test results dashboard (InfluxDB + Grafana) — see CONTRIBUTING.md "Test results dashboard
+# (InfluxDB + Grafana)". Separate from docker-compose.yml/-wiremock/-zap, since this is only
+# needed when influxEnabled=true.
+#
+#   docker compose -f docker-compose-test-intelligence.yml up -d
+#
+# reporting.TestIntelligencePublisher pushes one data point per run (pass rate, duration,
+# flakiness, per-platform/per-tag breakdowns) to InfluxDB; Grafana is pre-provisioned (see
+# grafana/provisioning/) with a datasource pointing at it and the "Test Intelligence" dashboard
+# already imported — it just appears, no manual setup, the moment both containers are up.
+# influx-token/influx-admin-password below are throwaway local credentials for this ephemeral
+# container (not real secrets — same idea as docker-compose-zap.yml's api.key); they must match
+# influxToken (INFLUX_TOKEN, see SECRETS.md) and influxOrg/influxBucket in dev.properties.
+services:
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: changeme-not-a-secret
+      DOCKER_INFLUXDB_INIT_ORG: automation-framework
+      DOCKER_INFLUXDB_INIT_BUCKET: test-intelligence
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: changeme-not-a-secret-token
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - influxdb
+
+volumes:
+  influxdb-data:

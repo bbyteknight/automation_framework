@@ -1,0 +1,57 @@
+{
+  "_comment": "Maps application modules (by source path) to the Cucumber tag(s) that cover them. Read by impact.TestImpactAnalyzer — see CONTRIBUTING.md \"Test impact analysis\". pathPatterns use java.nio.file.FileSystem glob syntax (** matches across directories). A changed *.feature file is handled separately (its own tags are read directly from the file, not from this map) — this map is only consulted for everything else (production code, step defs, hooks, config).",
+  "modules": [
+    { "module": "web", "tags": ["web"], "pathPatterns": [
+      "src/main/java/pages/**", "src/main/java/base/BasePage.java" ] },
+    { "module": "mobile", "tags": ["android", "ios"], "pathPatterns": [
+      "src/main/java/screens/mobile/**", "src/main/java/drivers/MobileDriverFactory.java",
+      "src/main/java/base/BaseScreen.java" ] },
+    { "module": "desktop", "tags": ["desktop"], "pathPatterns": [
+      "src/main/java/screens/desktop/**", "src/main/java/base/DesktopBaseScreen.java" ] },
+    { "module": "api", "tags": ["api"], "pathPatterns": [
+      "src/main/java/api/**", "src/main/java/testdata/ApiTestDataManager.java" ] },
+    { "module": "graphql", "tags": ["graphql"], "pathPatterns": [
+      "src/main/java/api/clients/GraphQlClient.java" ] },
+    { "module": "grpc", "tags": ["grpc"], "pathPatterns": [
+      "src/main/java/grpc/**", "src/main/proto/**" ] },
+    { "module": "database", "tags": ["database"], "pathPatterns": [
+      "src/main/java/db/DbClient.java", "src/test/java/hooks/DbSeedHooks.java" ] },
+    { "module": "nosql", "tags": ["nosql"], "pathPatterns": [
+      "src/main/java/db/MongoClientWrapper.java", "src/main/java/db/RedisClient.java",
+      "src/test/java/hooks/NoSqlTestInfraHooks.java" ] },
+    { "module": "email", "tags": ["email"], "pathPatterns": [
+      "src/main/java/email/**", "src/main/java/utils/TotpGenerator.java",
+      "src/test/java/hooks/EmailTestInfraHooks.java" ] },
+    { "module": "mq", "tags": ["mq"], "pathPatterns": [
+      "src/main/java/mq/**", "src/test/java/hooks/MessageQueueTestInfraHooks.java" ] },
+    { "module": "ssh", "tags": ["ssh"], "pathPatterns": [
+      "src/main/java/ssh/**", "src/test/java/hooks/SshTestInfraHooks.java",
+      "src/test/java/hooks/ServerLogCommand.java" ] },
+    { "module": "wiremock", "tags": ["wiremock"], "pathPatterns": [
+      "src/test/java/hooks/WireMockTestInfraHooks.java", "src/test/java/steps/WireMockSteps.java",
+      "src/test/resources/wiremock/**" ] },
+    { "module": "pact", "tags": ["pact"], "pathPatterns": [
+      "src/test/java/steps/PactConsumerSteps.java" ] },
+    { "module": "a11y", "tags": ["a11y"], "pathPatterns": [
+      "src/main/java/utils/AccessibilityChecker.java" ] },
+    { "module": "visual", "tags": ["visual"], "pathPatterns": [
+      "src/main/java/utils/VisualRegressionChecker.java",
+      "src/test/resources/visual-baselines/**" ] },
+    { "module": "files", "tags": ["uploads", "downloads", "files"], "pathPatterns": [
+      "src/main/java/utils/DownloadUtil.java", "src/main/java/utils/DownloadManager.java",
+      "src/main/java/utils/ZipUtil.java", "src/main/java/utils/PdfUtil.java",
+      "src/main/java/utils/CsvUtil.java" ] }
+  ],
+  "_corePathPatternsComment": "A change matching any of these (or matching NOTHING above) is too broadly-reaching to narrow safely — TestImpactAnalyzer falls back to the full regression tag filter rather than guess.",
+  "corePathPatterns": [
+    "src/main/java/base/**", "src/main/java/config/**", "src/main/java/context/**",
+    "src/main/java/exceptions/**", "src/main/java/utils/DriverFactory.java",
+    "src/main/java/utils/WaitUtils.java", "src/test/java/hooks/Hooks.java",
+    "src/test/java/runners/**", "src/testng.xml", "src/testng-rerun.xml",
+    "pom.xml", "azure-pipelines.yml", "checkstyle.xml"
+  ],
+  "_ignorablePathPatternsComment": "Changes ONLY to these never need any test run on their own (but don't by themselves narrow a run that also touches real code).",
+  "ignorablePathPatterns": [
+    "*.md", "LICENSE", ".gitignore", ".gitattributes", "docs/**"
+  ]
+}

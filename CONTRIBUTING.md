@@ -1431,6 +1431,116 @@ backend (a heavier piece of infrastructure this card's checklist didn't ask for)
 **Adding another key page**: add its URL to `.lighthouserc.json`'s `ci.collect.url` array — no
 code change needed.
 
+### Test results dashboard (InfluxDB + Grafana)
+
+`reporting.TestIntelligencePublisher` reads this run's `target/allure-results/*-result.json`
+files — the same source `reporting.FailureTriageReport` already reads — and pushes one data
+point per run to InfluxDB, so Grafana can chart quality trends over time:
+
+```
+docker compose -f docker-compose-test-intelligence.yml up -d
+mvn exec:java -Dexec.mainClass=reporting.TestIntelligencePublisher -DinfluxEnabled=true
+```
+
+- **Pass rate, duration, flakiness trend panels**: every push writes a `test_run` point with
+  `total`/`passed`/`failed`/`pass_rate`/`duration_ms`/`flaky_count`/`flaky_rate` fields.
+  **Flakiness** is detected by grouping this run's Allure results by `historyId` (the same
+  scenario, identified independently of which `mvn test` invocation produced it) — if the same
+  `historyId` shows up with more than one distinct status (e.g. `failed` then `passed`), it's
+  flaky. This naturally picks up a `scripts/rerun-failed-tests.sh` rerun (both its `mvn test`
+  invocations write into the same `target/allure-results` directory, since neither uses `clean`)
+  without any special-case code — `TestIntelligencePublisher` deliberately runs *after* both, not
+  from a Cucumber `@AfterAll` hook, so it always sees every result file from this invocation.
+- **Per-platform and per-tag breakdowns**: every Cucumber scenario's Allure result carries a
+  `tag` label per Gherkin tag (`@web`, `@smoke`, `@api`, ...). `test_platform` points break pass
+  rate/duration down by the five platform tags (`web`/`android`/`ios`/`desktop`/`api`); `test_tag`
+  points do the same for every tag seen this run (`smoke`, `regression`, `wip`, etc.) — one is a
+  filtered view of the other, not a second code path.
+- **Dashboard updates automatically after each run**: Grafana is pre-provisioned (see
+  `grafana/provisioning/`) with an InfluxDB datasource and the `grafana/dashboards/
+  test-intelligence.json` dashboard already imported — both containers coming up is the only
+  setup needed. Since the dashboard's panels query InfluxDB directly (not a snapshot), the next
+  push is simply the next data point on an already-live chart; there's no separate "rebuild the
+  dashboard" step. `scripts/rerun-failed-tests.sh` calls the publisher automatically at the end
+  of its own run (a no-op when `influxEnabled=false`, the default); the pipeline does the same —
+  see "In CI" below.
+
+**Sharing the dashboard with the team/stakeholders** is a deliberate, separate toggle —
+`dashboardShareEnabled=false` by default, so nothing is sent anywhere until a team turns it on.
+Flip it to `true` and set `DASHBOARD_SHARE_WEBHOOK_URL` (a Slack or Microsoft Teams
+incoming-webhook URL — see SECRETS.md) and `reporting.DashboardSharer` posts a one-line message
+linking to the dashboard after every metrics push:
+
+```
+📊 Test Intelligence dashboard updated — 78/91 passed (86%). http://localhost:3000/d/test-intelligence
+```
+
+Leaving `DASHBOARD_SHARE_WEBHOOK_URL` unset is itself a second safety net even if
+`dashboardShareEnabled` is accidentally left on — `DashboardSharer` just logs and skips.
+
+**Credentials**: `docker-compose-test-intelligence.yml`'s InfluxDB admin password/token and
+`grafana/provisioning/datasources/influxdb.yml`'s token are throwaway local credentials for this
+ephemeral container, not real secrets (same idea as `docker-compose-zap.yml`'s `api.key`) — they
+must match `influxToken` (`INFLUX_TOKEN`, see SECRETS.md) and `influxOrg`/`influxBucket` in
+dev.properties. Never reuse those values, or put a real InfluxDB/Grafana instance's credentials,
+in a committed file.
+
+### Test impact analysis
+
+`impact.TestImpactAnalyzer` resolves a PR's actual changed files down to the narrowest Cucumber
+tag filter that still covers every affected area, so a PR pipeline runs a targeted subset instead
+of the full regression suite:
+
+```
+git diff --name-only origin/main...HEAD | mvn -q compile exec:java -Dexec.mainClass=impact.TestImpactAnalyzer
+```
+
+**Map features and tags to application modules** — `test-impact-map.json` (repo root). Each
+module lists the source path patterns that belong to it and the Cucumber tag(s) that cover it
+(e.g. `ssh` → `src/main/java/ssh/**`, `src/test/java/hooks/SshTestInfraHooks.java` → `@ssh`). A
+changed `*.feature` file is handled differently — its own tags are read directly from the file
+(no guessing needed, it already says what it is); the map is only consulted for everything else
+(production code, step defs, hooks, config).
+
+**Detect changed modules from git diff in the pipeline** — the pipeline's own "Determine test
+scope" step runs `git diff --name-only` against the PR's target branch and pipes the result into
+the analyzer over stdin; `TestImpactAnalyzer` itself never calls git, it only reads a path list
+from stdin (easy to test/run by hand against any path list, pipeline-independent).
+
+**Build tag filter dynamically from changes** — for every changed path, the analyzer unions in
+whichever module tags/feature tags it maps to, then ANDs the whole thing with `not @wip`:
+
+```
+(@web or @mq) and not @wip
+```
+
+Falls back to the full regression filter (`not @wip` — the same expression the `regression`
+Maven profile already uses) whenever narrowing wouldn't be safe: no changed files were given,
+a change matches `corePathPatterns` (shared infrastructure — `base`, `config`, `context`,
+`exceptions`, `hooks.Hooks`, `pom.xml`, `azure-pipelines.yml`, etc. — too broadly-reaching to
+scope), or a changed file matches NOTHING in the map at all (an unrecognised path is exactly the
+case this should never silently under-test for — update `test-impact-map.json` when adding a new
+package). When every changed file is purely `ignorablePathPatterns` (docs, etc.), returns a
+sentinel tag (`@tia-no-tests`) that matches no real scenario, so a docs-only PR genuinely runs
+nothing rather than the full suite.
+
+**Keep full regression for nightly runs** — `azure-pipelines.yml`'s "Determine test scope" step
+only narrows anything when `Build.Reason == 'PullRequest'`; a scheduled nightly run
+(`Build.Reason == 'Schedule'`, see the `schedules:` trigger at the top of the file), a manual run,
+or a plain CI push all get the full `not @wip` filter unconditionally — test impact analysis is
+strictly a PR-pipeline speedup, never a substitute for the nightly safety net.
+
+**Verified live** (no real PR/CI diff available locally): ran the analyzer against representative
+changed-file lists covering every branch — a single-module change, a feature-file-only change, a
+core/shared change, a docs-only change, an unmapped path, and a multi-module change — and against
+this repo's own real `git diff` across several of this session's commits, which correctly fell
+back to full regression (it touched `pom.xml`/`azure-pipelines.yml`).
+
+**Adding a new module**: add an entry to `test-impact-map.json`'s `modules` array (path patterns +
+tags) — no code change needed. Adding a new *shared*/core package instead: add its path to
+`corePathPatterns`, not to a module — a module's tags only narrow a run, so putting shared
+infrastructure there would under-test every other module's changes.
+
 ### Step definitions
 
 Add a `<Feature>Steps.java` class under `steps/` — it's auto-discovered

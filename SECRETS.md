@@ -41,6 +41,8 @@ checking environment variables and `.env`.
 | `REDIS_PASSWORD` | NoSQL — `db.RedisClient` | Redis `AUTH` password, if the target instance requires one |
 | `SSH_PASSWORD` | SSH — `ssh.SshClient` | Password auth against a real SSH server, only used when `sshPrivateKeyPath` isn't set |
 | `SSH_PRIVATE_KEY_PASSPHRASE` | SSH — `ssh.SshClient` | Passphrase for the private key at `sshPrivateKeyPath`, if it's encrypted |
+| `INFLUX_TOKEN` | Test Intelligence — `reporting.TestIntelligencePublisher` | InfluxDB write token, only used when `influxEnabled=true` |
+| `DASHBOARD_SHARE_WEBHOOK_URL` | Test Intelligence — `reporting.DashboardSharer` | Slack/Teams incoming-webhook URL, only used when `dashboardShareEnabled=true` |
 
 ## Local setup
 

@@ -29,12 +29,13 @@ role — don't invent a new package for something that fits one already here:
 | `email` | `EmailReader` — real IMAP client (Jakarta Mail + Angus Mail) for `@email` scenarios, used against an embedded fake SMTP/IMAP server (GreenMail) by default or a real mailbox via config. |
 | `mq` | `MessageQueueClient` — real JMS client (Jakarta Messaging + Artemis) for `@mq` scenarios, used against an embedded fake broker (Apache ActiveMQ Artemis) by default or a real broker via config. |
 | `ssh` | `SshClient` — real SSH/SCP client (SSHJ) for `@ssh` scenarios, used against an embedded fake SSH server (Apache MINA SSHD) by default or a real server via config. |
+| `impact` | `TestImpactAnalyzer` — resolves a changed-file list (git diff) to the narrowest Cucumber tag filter that still covers every affected module, per `test-impact-map.json`. Manual/pipeline entry point, same shape as `ai.LlmFailureSummarizer`. |
 | `security` | `ZapClient` — OWASP ZAP's official Java API client, driving a real ZAP daemon (Docker, `docker-compose-zap.yml`) that `utils.DriverFactory`/`api.specs.RequestSpecFactory` route traffic through when `zapEnabled=true`. `ZapReportGenerator` is a manual/pipeline entry point (same shape as `ai.LlmFailureSummarizer`) that generates the HTML report and fails the build on a High-risk alert. |
 | `config` | `ConfigReader` and environment/properties loading. |
 | `context` | `ScenarioContext` / `GlobalContext` — cross-step state. |
 | `testdata`, `testdata/model` | Test data readers and their POJOs. |
 | `utils` | Cross-cutting helpers (`WaitUtils`, `DownloadUtil`, `NetworkMockUtil`, `JsErrorMonitor`, etc.) — stateless or scenario-scoped utilities, not page/screen logic. |
-| `exceptions`, `listeners`, `reporting` | Custom exceptions, TestNG listeners, Allure report setup (including `reporting.FailureTriageReport`'s local failure categorisation). |
+| `exceptions`, `listeners`, `reporting` | Custom exceptions, TestNG listeners, Allure report setup (including `reporting.FailureTriageReport`'s local failure categorisation, and `reporting.TestIntelligencePublisher`/`DashboardSharer` — pushes pass-rate/duration/flakiness trend metrics to InfluxDB and optionally shares the Grafana dashboard link). |
 | `ai` | Optional, manual-only AI-assisted tooling (e.g. `ai.LlmFailureSummarizer`) — never wired into `hooks.Hooks` or any Maven test phase; see "Keeping AI out of CI" below. |
 | `steps` (test) | Cucumber step definitions, one class per feature's domain (e.g. `LoginSteps`, `NetworkMockSteps`). |
 | `hooks` (test) | `Hooks` — `@Before`/`@After`/`@AfterStep` only. Don't put step definitions here. |

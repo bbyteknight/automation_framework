@@ -32,6 +32,13 @@ echo "== Merging reports (for human-readable HTML output) =="
 mvn net.masterthought:maven-cucumber-reporting:5.8.1:generate
 echo "Merged report: target/cucumber-reports/merged/cucumber-html-reports/overview-features.html"
 
+# Test results dashboard (InfluxDB + Grafana) — see CONTRIBUTING.md "Test results dashboard
+# (InfluxDB + Grafana)". Runs after BOTH runs above (if a rerun happened), so flakiness detection
+# sees every result file from this invocation, not just run 1. No-ops when influxEnabled=false
+# (the default) — safe to always call.
+echo "== Pushing test intelligence metrics (no-op unless influxEnabled=true) =="
+mvn -q exec:java -Dexec.mainClass=reporting.TestIntelligencePublisher "$@"
+
 echo "== Determining final result from $FINAL_JSON =="
 if grep -q '"status":"failed"' "$FINAL_JSON"; then
     echo "RESULT: FAILED — scenario(s) still failing after rerun."

@@ -1,0 +1,15 @@
+# Auto-provisioned dashboard loader — picks up every *.json file under grafana/dashboards/ (see
+# docker-compose-test-intelligence.yml's volume mount) and keeps it in sync on every container
+# restart, so the committed dashboard JSON is always what's shown — no manual import.
+apiVersion: 1
+
+providers:
+  - name: 'Test Intelligence'
+    orgId: 1
+    folder: ''
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

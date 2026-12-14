@@ -9,6 +9,18 @@ pr:
     include:
       - main
 
+# Nightly full regression — see CONTRIBUTING.md "Test impact analysis". Build.Reason is
+# 'Schedule' for a run triggered from here (vs. 'PullRequest' for a PR build, or
+# 'IndividualCI'/'Manual' otherwise), which the "Determine test scope" step below checks
+# explicitly to bypass test impact analysis and always run the full regression filter overnight.
+schedules:
+  - cron: '0 2 * * *'
+    displayName: 'Nightly full regression'
+    branches:
+      include:
+        - develop
+    always: true
+
 parameters:
   - name: environment
     displayName: Target environment
@@ -32,6 +44,11 @@ stages:
     jobs:
       - job: Automation
         steps:
+          # Full history (not the default shallow clone) — "Determine test scope" below needs to
+          # diff against the PR's target branch, which a shallow clone wouldn't have.
+          - checkout: self
+            fetchDepth: 0
+
           - task: UseJavaVersion@1
             displayName: 'Set up JDK 21'
             inputs:
@@ -54,6 +71,25 @@ stages:
               SecretsFilter: 'LOGIN-USERNAME,LOGIN-PASSWORD,API-TOKEN,API-CLIENT-ID,API-CLIENT-SECRET,MOBILE-USERNAME,MOBILE-PASSWORD,APPIUM-CLOUD-API-KEY'
               RunAsPreJob: false
 
+          # Test impact analysis — see CONTRIBUTING.md "Test impact analysis". PR builds
+          # (Build.Reason == 'PullRequest') get a narrowed cucumberFilterTags built from this
+          # PR's actual changed files; a nightly/scheduled run (Build.Reason == 'Schedule') or
+          # anything else (manual, CI push) always gets the full regression filter. Either way
+          # the variable always ends up set, so the "Run automation suite" step below can
+          # reference it unconditionally.
+          - bash: |
+              set -euo pipefail
+              if [ "$(Build.Reason)" = "PullRequest" ]; then
+                git fetch origin "$(System.PullRequest.TargetBranch)" --depth=100
+                TAGS=$(git diff --name-only "origin/$(System.PullRequest.TargetBranch)...HEAD" \
+                  | mvn -q compile exec:java -Dexec.mainClass=impact.TestImpactAnalyzer)
+              else
+                TAGS="not @wip"
+              fi
+              echo "Resolved cucumber.filter.tags: $TAGS"
+              echo "##vso[task.setvariable variable=cucumberFilterTags]$TAGS"
+            displayName: 'Determine test scope (test impact analysis for PRs, full regression otherwise)'
+
           # Security scanning (OWASP ZAP) — see CONTRIBUTING.md "Security scanning (OWASP ZAP)".
           # Started before the suite runs (not after), so the Maven run below with
           # -DzapEnabled=true routes every @web/@api scenario's traffic through it as a proxy —
@@ -69,7 +105,7 @@ stages:
             inputs:
               mavenPomFile: 'pom.xml'
               goals: 'clean test'
-              options: '-Denv=${{ parameters.environment }} -Dheadless=true -DzapEnabled=true'
+              options: '-Denv=${{ parameters.environment }} -Dheadless=true -DzapEnabled=true -Dcucumber.filter.tags="$(cucumberFilterTags)"'
               publishJUnitResults: true
               testResultsFiles: '**/surefire-reports/*.xml'
               javaHomeOption: 'JDKVersion'
@@ -101,6 +137,24 @@ stages:
               targetPath: '$(System.DefaultWorkingDirectory)/test-output'
               artifact: 'extent-reports'
               publishLocation: 'pipeline'
+
+          # Test results dashboard (InfluxDB + Grafana) — see CONTRIBUTING.md "Test results
+          # dashboard (InfluxDB + Grafana)". Only runs once INFLUX_URL is actually provisioned as
+          # a pipeline variable (same "never break the build over infra that isn't set up yet"
+          # reasoning as the Pact Broker publish step below) — a metrics push should never gate
+          # the build either way, hence succeededOrFailed(), not just succeeded().
+          - task: Maven@4
+            displayName: 'Push test intelligence metrics to InfluxDB'
+            condition: and(succeededOrFailed(), ne(variables['INFLUX_URL'], ''))
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'exec:java'
+              options: '-Dexec.mainClass=reporting.TestIntelligencePublisher -DinfluxEnabled=true -DinfluxUrl=$(INFLUX_URL)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+            env:
+              INFLUX_TOKEN: $(INFLUX_TOKEN)
+              DASHBOARD_SHARE_WEBHOOK_URL: $(DASHBOARD_SHARE_WEBHOOK_URL)
 
           # Separate explicit step (same pattern as Pact verify / Gatling below): waits for ZAP's
           # passive-scan queue to drain, writes target/zap-report.html, and fails this step

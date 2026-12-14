@@ -1,0 +1,17 @@
+# Auto-provisioned the moment Grafana starts (docker-compose-test-intelligence.yml mounts this
+# directory) — no manual "add datasource" click-through needed.
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    jsonData:
+      version: Flux
+      organization: automation-framework
+      defaultBucket: test-intelligence
+      httpHeaderName1: Authorization
+    secureJsonData:
+      httpHeaderValue1: Token changeme-not-a-secret-token
+    isDefault: true
