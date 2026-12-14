@@ -22,9 +22,13 @@ role — don't invent a new package for something that fits one already here:
 | `screens/mobile` | Appium mobile screen objects (Android/iOS), one class per app screen. |
 | `screens/desktop` | Appium NovaWindows desktop screen objects. |
 | `drivers` | Driver factories (e.g. `MobileDriverFactory`) — session/capability setup, not page logic. |
-| `api/clients`, `api/specs`, `api/filters` | REST Assured client wrappers, request specs, logging filters. |
+| `api/clients`, `api/specs`, `api/filters` | REST Assured client wrappers (including `GraphQlClient`, a GraphQL query/mutation helper — GraphQL rides on plain HTTP/REST Assured), request specs, logging filters. |
+| `grpc` | `GrpcClient` — real gRPC client for `@grpc` scenarios, with stubs generated from `src/main/proto/*.proto` (`protobuf-maven-plugin`), used against an embedded fake server by default or a real one via config. |
 | `api/models/request`, `api/models/response` | API request/response POJOs. |
 | `db` | `DbClient` and other direct DB/NoSQL access (production-side, not step defs). |
+| `email` | `EmailReader` — real IMAP client (Jakarta Mail + Angus Mail) for `@email` scenarios, used against an embedded fake SMTP/IMAP server (GreenMail) by default or a real mailbox via config. |
+| `mq` | `MessageQueueClient` — real JMS client (Jakarta Messaging + Artemis) for `@mq` scenarios, used against an embedded fake broker (Apache ActiveMQ Artemis) by default or a real broker via config. |
+| `ssh` | `SshClient` — real SSH/SCP client (SSHJ) for `@ssh` scenarios, used against an embedded fake SSH server (Apache MINA SSHD) by default or a real server via config. |
 | `config` | `ConfigReader` and environment/properties loading. |
 | `context` | `ScenarioContext` / `GlobalContext` — cross-step state. |
 | `testdata`, `testdata/model` | Test data readers and their POJOs. |

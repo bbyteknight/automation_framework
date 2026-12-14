@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package greeter;
+
+option java_package = "grpc.greeter";
+option java_multiple_files = true;
+
+// Sample gRPC service for @grpc scenarios (see CONTRIBUTING.md "GraphQL and gRPC support").
+// hooks.GrpcTestInfraHooks implements this against an embedded server; grpc.GrpcClient calls it.
+service Greeter {
+  rpc SayHello (HelloRequest) returns (HelloReply);
+}
+
+message HelloRequest {
+  string name = 1;
+}
+
+message HelloReply {
+  string message = 1;
+}

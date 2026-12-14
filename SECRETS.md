@@ -39,6 +39,8 @@ checking environment variables and `.env`.
 | `DB_USERNAME` | Database — `db.DbClient` | Database user for the JDBC connection pool |
 | `DB_PASSWORD` | Database — `db.DbClient` | Database password for the JDBC connection pool |
 | `REDIS_PASSWORD` | NoSQL — `db.RedisClient` | Redis `AUTH` password, if the target instance requires one |
+| `SSH_PASSWORD` | SSH — `ssh.SshClient` | Password auth against a real SSH server, only used when `sshPrivateKeyPath` isn't set |
+| `SSH_PRIVATE_KEY_PASSPHRASE` | SSH — `ssh.SshClient` | Passphrase for the private key at `sshPrivateKeyPath`, if it's encrypted |
 
 ## Local setup
 

@@ -18,6 +18,8 @@ import org.openqa.selenium.WebDriver;
 import reporting.AllureReportSetup;
 import reporting.FailureTriageReport;
 import testdata.ApiTestDataManager;
+import mq.MessageQueueClient;
+import ssh.SshClient;
 import utils.AccessibilityChecker;
 import utils.CloudStatusReporter;
 import utils.DownloadManager;
@@ -35,6 +37,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 
 public class Hooks {
 
@@ -292,6 +295,28 @@ public class Hooks {
             attachIfPresent(scenario, result.actualFile(), result.name() + " — actual");
             attachIfPresent(scenario, result.diffFile(), result.name() + " — diff");
         }
+    }
+
+    // No ordering dependency on other hooks — just closes whatever JMS connections
+    // steps.MessageQueueSteps opened for this scenario.
+    @After("@mq")
+    public void closeQueueListeners() {
+        if (!scenarioContext.contains(MessageQueueClient.CONTEXT_KEY)) {
+            return;
+        }
+        Map<String, MessageQueueClient.Listener> listeners =
+                scenarioContext.get(MessageQueueClient.CONTEXT_KEY, Map.class);
+        listeners.values().forEach(MessageQueueClient.Listener::close);
+    }
+
+    // No ordering dependency on other hooks — just closes whatever SSH session
+    // steps.SshSteps opened for this scenario.
+    @After("@ssh")
+    public void closeSshConnection() {
+        if (!scenarioContext.contains(SshClient.CONTEXT_KEY)) {
+            return;
+        }
+        scenarioContext.get(SshClient.CONTEXT_KEY, SshClient.class).close();
     }
 
     private void attachIfPresent(Scenario scenario, java.nio.file.Path path, String attachmentName) {

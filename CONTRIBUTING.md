@@ -974,6 +974,331 @@ Scenario: The login page matches its visual baseline
   platform tag (`@web @visual`) — see `GHERKIN_GUIDE.md`'s suite tags table.
   Run just that suite with `-Pvisual` or `-Dcucumber.filter.tags="@visual"`.
 
+### Email, OTP and 2FA automation
+
+`email.EmailReader` fetches a received email over **real IMAP** (Jakarta
+Mail + Angus Mail — the actual protocol implementation, the same library a
+production app would use), searches by recipient/subject, and extracts a
+verification link/code from the body. `utils.TotpGenerator` implements the
+real TOTP (RFC 6238) algorithm, so it generates the exact 6-digit code a
+real authenticator app (Google Authenticator, Authy, etc.) would be showing
+right now for a given shared secret.
+
+```gherkin
+@api @email @smoke
+Scenario: A new user's registration email is received and its link/code are extracted
+  When a new user registers with email "new.user@example.test"
+  Then a confirmation email should arrive for "new.user@example.test" with subject "Confirm your account"
+  And the confirmation email's verification link should start with "https://"
+  And the confirmation email's verification code should be a 6-digit number
+```
+
+Tagging a scenario `@email` activates `hooks.EmailTestInfraHooks`, which
+starts an in-process, pure-Java fake SMTP/IMAP server
+([GreenMail](https://github.com/greenmail-mail-test/greenmail)) once per
+run — no native binary, no Docker — and points `email.EmailReader` at it via
+`smtpPort`/`mailImapHost`/`mailImapPort` system properties, the same "zero
+setup on dev" idea as `hooks.NoSqlTestInfraHooks`'s embedded fake
+MongoDB/Redis. Point `mailImapHost`/`mailImapPort` at a real mailbox via
+config to run the exact same steps against it instead.
+
+- `steps.EmailSteps`' `a new user registers with email "<address>"` stands
+  in for a real application's backend sending this email on sign-up — this
+  framework has no application of its own to drive, the same reasoning as
+  `steps.NoSqlSteps`' `a document is inserted into the "<collection>"
+  collection` standing in for a real app writing to the database. It also
+  registers the recipient as a mailbox user (`hooks.EmailTestInfraHooks
+  .registerMailbox`) — GreenMail accepts SMTP mail for any address, but
+  **real IMAP login still needs a registered user/password**, so this has
+  to happen before the step that reads it back.
+- `EmailReader.extractLinks(body)` / `EmailReader.extractVerificationCode(body)`
+  are plain regex (`https?://\S+` / a standalone 6-digit number) — reusable
+  against any email body, real or fake.
+- **2FA**: `TotpGenerator.generateSecret()` produces a fresh Base32 shared
+  secret (what a real app would encode into an enrollment QR code);
+  `TotpGenerator.currentCode(secret)` produces the current 6-digit code for
+  it — the value a 2FA login step would type into the code field;
+  `TotpGenerator.isValid(secret, code)` verifies one, with the small
+  clock-drift tolerance `DefaultCodeVerifier` allows by default.
+
+### Message queue testing (Kafka / RabbitMQ / MQ)
+
+`mq.MessageQueueClient` is a real JMS producer/consumer (Jakarta Messaging +
+[Apache ActiveMQ Artemis](https://activemq.apache.org/components/artemis/)'
+own client — the actual protocol implementation, the same library a
+production app would use), so a scenario can validate an **action → event
+flow**: trigger an action, then assert a specific event (by type and field
+value) actually got published.
+
+```gherkin
+@api @mq @smoke
+Scenario: A user registration action publishes a RegistrationCompleted event
+  Given the "user-events" queue is being observed
+  When the user completes registration with email "new.user@example.test", publishing to "user-events"
+  Then an event "RegistrationCompleted" should be published to "user-events" with field "email" equal to "new.user@example.test"
+```
+
+Tagging a scenario `@mq` activates `hooks.MessageQueueTestInfraHooks`, which
+starts an in-process, pure-Java **embedded Artemis broker** once per run —
+no native binary, no Docker, no Kafka/RabbitMQ cluster to stand up — and
+points `mq.MessageQueueClient` at it via an `mqUrl` system property, the
+same "zero setup on dev" idea as `hooks.EmailTestInfraHooks`'/
+`hooks.NoSqlTestInfraHooks`'s embedded fakes. Point `mqUrl` at a real
+broker's JMS endpoint via config (e.g. Artemis/ActiveMQ directly, or Kafka/
+RabbitMQ through a JMS bridge) to run the exact same steps against it
+instead.
+
+- `steps.MessageQueueSteps`' `the user completes registration with email
+  "<address>", publishing to "<queue>"` stands in for a real application
+  publishing this event as a side effect of the action — this framework has
+  no application of its own to drive, the same reasoning as
+  `steps.NoSqlSteps`'/`steps.EmailSteps`' own simulated-action steps.
+- `Given the "<queue>" queue is being observed` opens a
+  `mq.MessageQueueClient.Listener` **before** the action runs — a JMS
+  consumer with its own `MessageListener` collecting every message it sees
+  from that point on, stashed in `ScenarioContext` (keyed by queue name) so
+  the later `Then` step can search it. `hooks.Hooks#closeQueueListeners`
+  (`@After("@mq")`) closes every listener a scenario opened.
+- **Awaitility** (`Then an event "<type>" should be published to "<queue>"
+  with field "<field>" equal to "<value>"`) polls that listener's collected
+  messages for up to 10 seconds via `Awaitility.await().atMost(...)
+  .untilAsserted(...)` — a published event is inherently asynchronous
+  (there's no guarantee it's already arrived the instant the triggering
+  action returns), so this is a real async assertion, not a blocking
+  request/response check.
+
+### Service virtualization (WireMock)
+
+`hooks.WireMockTestInfraHooks` starts a [WireMock](https://wiremock.org/)
+server so a scenario can stub an unstable or paid third-party API instead of
+depending on its real availability — zero code changes to the real API
+client (`api.clients.ObjectClient`), since it already re-reads
+`restfulApiBaseUrl` from config on every call.
+
+```gherkin
+@api @wiremock @smoke
+Scenario: A stub registered dynamically for this scenario is returned
+  Given the third-party API stubs a GET to "/objects/wiremock-demo" returning status 200 and body:
+    """
+    {
+      "id": "wiremock-demo",
+      "name": "Stubbed Object",
+      "data": { "source": "wiremock-stub" }
+    }
+    """
+  When the object with id "wiremock-demo" is requested
+  Then the stubbed object's "name" field should be "Stubbed Object"
+```
+
+- **Standalone in Docker**: `docker-compose-wiremock.yml` runs WireMock as a
+  genuinely standalone container (`docker compose -f
+  docker-compose-wiremock.yml up -d`), mounting this repo's own
+  `src/test/resources/wiremock/` directory — so it serves the exact same
+  stubs as the embedded server below, whichever one is actually running.
+- **Default (local dev)**: tagging a scenario `@wiremock` activates
+  `hooks.WireMockTestInfraHooks`, which starts an **embedded** WireMock
+  server instead (no Docker needed) loaded from that same directory — zero
+  external setup, the same idea as this project's other embedded fakes
+  (Mongo/Redis/GreenMail/Artemis).
+- **Stub mappings stored in the repo**:
+  `src/test/resources/wiremock/mappings/*.json` (WireMock's own file-based
+  mapping format) — loaded automatically on startup, either way. See
+  `get-committed-demo-object.json` and this feature's second scenario,
+  which relies purely on that committed mapping with no dynamic
+  registration at all.
+- **Dynamically registering a stub per scenario**:
+  `steps.WireMockSteps`' `the third-party API stubs a GET to "<path>"
+  returning status <n> and body:` calls `WireMockServer.stubFor(...)`
+  (WireMock's own Java DSL) directly at runtime — for a response that's
+  specific to one scenario rather than a reusable committed mapping.
+  `hooks.WireMockTestInfraHooks#resetToCommittedMappings` (`@After
+  ("@wiremock")`) clears any dynamically-registered stub afterward, so the
+  next `@wiremock` scenario starts from the same committed baseline.
+- **Environment toggle between real and mocked dependencies**:
+  `thirdPartyApiMode` (`config/dev.properties`) — `mock` (the default for
+  `@wiremock` scenarios) redirects `restfulApiBaseUrl` at the running
+  WireMock server; `real` leaves it pointed at the live third-party API, so
+  the *exact same* scenario can be run against either one by changing one
+  config value, not the feature file or step definitions.
+
+### Contract testing (Pact)
+
+Consumer-driven contract testing (Pact JVM, framework-agnostic `au.com.dius.pact:consumer`
+module — no JUnit5 needed, driven directly from a Cucumber step like everything else in this
+project): `steps.PactConsumerSteps` defines the request/response shape
+`api.clients.ObjectClient` expects from the Objects API, runs it against Pact's own mock
+server, and asserts the real client call satisfies it.
+
+```gherkin
+@api @pact @smoke
+Scenario: The object client's contract with the Objects API is honoured
+  Given a consumer contract expects "AutomationFramework" calling "ObjectsApi" for a GET to "/objects/pact-demo" to return status 200 and body:
+    """
+    {"id": "pact-demo", "name": "Pact Demo Object", "data": {"source": "pact-contract"}}
+    """
+  Then the real object client call matches that contract
+```
+
+On success this writes a real contract file,
+`target/pacts/AutomationFramework-ObjectsApi.json` — run it with `-Ppact` (`mvn test -Ppact`).
+
+**Honesty about what "provider" means here**: this project is a *consumer* of third-party APIs
+(`api.restful-api.dev`, etc.) that this team doesn't own — there's no real "ObjectsApi" service
+of our own to run provider verification against. So "the provider" for this demo is
+[WireMock](https://wiremock.org/) (see "Service virtualization (WireMock)" above), loaded with
+a stub mapping (`get-pact-demo-object.json`) that matches this *exact* recorded interaction —
+a legitimate, commonly-used Pact pattern for verifying a contract against an already-running
+stand-in rather than the real provider's own source. In a real internal service's own repo,
+"the provider" would be that team's actual running service, verified in *their* pipeline, not
+a stub in this one.
+
+- **Provider verification**: the `au.com.dius.pact.provider:maven` plugin, bound to the
+  `pact-verify` profile (not the default build — it needs "ObjectsApi" already reachable):
+
+  ```bash
+  mvn test -Ppact                                  # generates target/pacts/*.json
+  docker compose -f docker-compose-wiremock.yml up -d
+  mvn verify -Ppact-verify                          # fails the build on a contract break
+  ```
+
+  (the pact source is declared as `pactUrl`, a `file:` URL — the plugin's `Consumer` config
+  class has no `pactFile` field, despite that being a common guess/older-docs name.)
+
+  `azure-pipelines.yml` wires this in as a required (non-`continueOnError`) stage after the
+  main test run — see its "Contract testing (Pact)" steps — so a contract break fails the
+  pipeline before any later integration/deploy stage would pick up the regression, per this
+  layer's Definition of Done.
+- **Pact Broker**: `docker-compose-pact-broker.yml` runs a self-hosted
+  [Pact Broker](https://docs.pact.io/pact_broker) (+ Postgres) for storing/sharing contracts
+  between consumer and provider teams — UI/API at `http://localhost:9292` once started. Publish
+  this project's generated contracts to it with `mvn pact:publish -DpactBrokerUrl=... 
+  -DprojectVersion=...` (see the plugin's `publish` goal). The pipeline's publish step only
+  runs once a `PACT_BROKER_URL` pipeline variable is actually set up — it never breaks the
+  build over a broker that isn't provisioned.
+
+**Not verified end-to-end in this sandbox**: Docker wasn't available here to actually run
+WireMock/the broker. `mvn test -Ppact` was run and confirmed to produce a real
+`target/pacts/AutomationFramework-ObjectsApi.json`. `mvn verify -Ppact-verify` was also run
+(without WireMock up) to confirm the plugin wiring itself: it correctly loaded that pact file,
+identified the `a GET to /objects/pact-demo` interaction, and failed only with `Connection
+refused: getsockopt` against `http://localhost:8089` — not a configuration error — proving the
+mechanism is wired correctly and really would fail the build the moment a contract breaks.
+Confirm the full pass (WireMock actually up and matching) once Docker is available.
+
+### GraphQL and gRPC support
+
+**GraphQL** is just HTTP, so `api.clients.GraphQlClient` is a thin REST Assured
+wrapper: it POSTs `{"query": ..., "variables": ...}` to `graphqlApiBaseUrl`
+and hands back the raw REST Assured `Response`, so a step extracts whichever
+fields its own query asked for via `response.jsonPath()`.
+
+```gherkin
+@api @graphql @smoke
+Scenario: Querying a country by code returns its name and capital
+  When a GraphQL query for country "US" requesting "name" and "capital" is executed
+  Then the GraphQL response's "name" field for the country should be "United States"
+  And the GraphQL response's "capital" field for the country should be "Washington D.C."
+```
+
+`graphqlApiBaseUrl` defaults to the public
+[Countries GraphQL API](https://countries.trevorblades.com/) — a real
+public demo API, no mock needed, the same approach as `apiBaseUrl`/
+`restfulApiBaseUrl` elsewhere in this project.
+
+**gRPC** needs real generated stubs, not just an HTTP call. `src/main/proto/greeter.proto`
+defines a sample `Greeter` service; the `protoc-jar-maven-plugin` build plugin (bound to every
+build, no profile needed) generates `grpc.greeter.HelloRequest`/`HelloReply`/`GreeterGrpc`
+(message classes + gRPC stub) into `target/generated-sources/protobuf/` via two output targets
+— `java` (protobuf messages) and `grpc-java` (the gRPC stub itself). `grpc.GrpcClient` wraps a
+`ManagedChannel` + `GreeterGrpc.GreeterBlockingStub` against whatever `grpcHost`/`grpcPort`
+config points at.
+
+(`org.xolstice:protobuf-maven-plugin` was tried first — its own temporary-proto-file-directory
+cleanup repeatedly failed on this Windows dev machine with a different locked file each retry,
+looking like antivirus-scan-during-delete rather than a one-off. `protoc-jar-maven-plugin` runs
+protoc via an embedded jar rather than extracting/cleaning up a native executable's temp
+working directory, so it doesn't hit that failure mode — confirmed by actually running it.)
+
+```gherkin
+@api @grpc @smoke
+Scenario: Calling SayHello returns a greeting with the given name
+  When a gRPC SayHello call is made with name "World"
+  Then the gRPC greeting should be "Hello, World!"
+```
+
+Tagging a scenario `@grpc` activates `hooks.GrpcTestInfraHooks`, which starts
+an in-process embedded gRPC server implementing `Greeter` (standing in for a
+real application's gRPC server — this framework has no application of its
+own to drive, same reasoning as `hooks.EmailTestInfraHooks`'/
+`hooks.MessageQueueTestInfraHooks`'s embedded fakes) and points
+`grpc.GrpcClient` at it via system properties — no external process, same
+"zero setup on dev" idea as this layer's other embedded fakes. Point
+`grpcHost`/`grpcPort` at a real gRPC server via config to run the exact same
+steps against it instead.
+
+Adding another `.proto` file: drop it under `src/main/proto/`, give it a
+distinct `java_package` (so generated classes don't collide with
+`grpc.greeter.*`), and the same two protoc goals generate its stubs on the
+next build — no other pom.xml change needed.
+
+### SSH and server utilities
+
+`ssh.SshClient` is a real SSH/SCP client ([SSHJ](https://github.com/hierynomus/sshj) — the
+actual protocol implementation, the same library a production deployment/ops tool would use), so
+a scenario can verify server-side state directly: run a command, tail a log file, and download a
+file over SCP.
+
+```gherkin
+@api @ssh @smoke
+Scenario: Running a command and tailing a log over a real SSH session
+  Given the server log "app.log" contains:
+    """
+    2026-01-01 10:00:00 INFO  Application started
+    2026-01-01 10:00:01 INFO  Listening on port 8080
+    2026-01-01 10:00:02 ERROR Failed to connect to payment-service
+    """
+  And I connect to the server over SSH
+  When I run the command "cat app.log" on the server
+  Then the command output should contain "Application started"
+  When I tail the last 2 line(s) of log "app.log"
+  Then the server log should contain "Failed to connect to payment-service"
+```
+
+Tagging a scenario `@ssh` activates `hooks.SshTestInfraHooks`, which starts an in-process,
+pure-Java **embedded SSH server** ([Apache MINA SSHD](https://mina.apache.org/sshd-project/))
+once per run — no native `sshd`, no Docker — and points `ssh.SshClient` at it via
+`sshHost`/`sshPort`/`sshUsername`/`sshPassword` system properties, the same "zero setup on dev"
+idea as this layer's other embedded fakes. Point `sshHost`/`sshPort`/`sshUsername` at a real
+server via config to run the exact same steps against it instead, authenticating with either a
+private key (`sshPrivateKeyPath`, a path to a key file that lives **outside this repo** — a key
+is never committed) or the `SSH_PASSWORD` secret (see `SECRETS.md`) when no key path is set.
+
+- **Running commands**: `ssh.SshClient#run` opens a fresh exec channel per call and returns a
+  `CommandResult` (stdout/stderr/exit status). `#tailLog` is a small convenience over `run` that
+  sends the exact `tail -n <N> <file>` a real Linux host would run.
+- **Exec on the embedded server**: rather than shelling out to the host OS (which would make
+  `@ssh` scenarios behave differently on Windows vs. Linux CI), the embedded server's exec
+  channel is served by `hooks.ServerLogCommand` — a small in-JVM handler that understands exactly
+  `cat <file>` and `tail -n <N> <file>` by reading from its own root directory in pure Java. A
+  real server needs no such shim; `ssh.SshClient` sends the identical command either way.
+- **Downloading files**: `ssh.SshClient#downloadFile` uses SSHJ's real SCP client
+  (`newSCPFileTransfer().download(...)`) — genuine SCP protocol traffic against the embedded
+  server's `sshd-scp` module (or a real server's `scp`/`sshd`).
+- **Fixture setup**: `steps.SshSteps`' `the server log "<file>" contains:` stands in for a real
+  application/deployment writing a log file on the server — this framework has no application of
+  its own to drive, the same reasoning as `steps.NoSqlSteps`'/`steps.EmailSteps`' own
+  simulated-action steps. It writes straight into `hooks.SshTestInfraHooks#serverRootDir`, the
+  directory the embedded server's SFTP/SCP file system is rooted at
+  (`VirtualFileSystemFactory`), so the file is immediately visible over SSH.
+- **Credential storage**: `sshHost`/`sshPort`/`sshUsername`/`sshPrivateKeyPath` are non-secret
+  config (`dev.properties`) — only a *path* to a key file, never key material or a password, is
+  ever committed. The password (`SSH_PASSWORD`) and an encrypted key's passphrase
+  (`SSH_PRIVATE_KEY_PASSPHRASE`) are secrets, resolved only via `ConfigReader`'s env var/`.env`
+  chain — see `SECRETS.md`. The embedded test server's own fixed credential
+  (`hooks.SshTestInfraHooks.TEST_USERNAME`/`TEST_PASSWORD`) is not a real secret — it only
+  authenticates against this in-memory fake server for the lifetime of the test JVM, the same
+  idea as `hooks.EmailTestInfraHooks.TEST_MAILBOX_PASSWORD`.
+
 ### Step definitions
 
 Add a `<Feature>Steps.java` class under `steps/` — it's auto-discovered

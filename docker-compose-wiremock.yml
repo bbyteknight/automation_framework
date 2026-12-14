@@ -1,0 +1,19 @@
+# WireMock standalone — service virtualization for third-party API stubs (see
+# CONTRIBUTING.md "Service virtualization (WireMock)"). Separate from docker-compose.yml
+# (Selenium Grid), since this is only needed when thirdPartyApiMode=mock.
+#
+#   docker compose -f docker-compose-wiremock.yml up -d
+#
+# Mounts this repo's own stub mapping files, so the container serves the exact same stubs as
+# the embedded WireMockServer hooks.WireMockTestInfraHooks starts for local dev by default —
+# same mappings, either way. Point wiremockUrl (and set thirdPartyApiMode=mock) at
+# http://localhost:8089 to use this standalone instance instead of the embedded one.
+services:
+  wiremock:
+    image: wiremock/wiremock:3.13.2
+    container_name: wiremock
+    ports:
+      - "8089:8080"
+    volumes:
+      - ./src/test/resources/wiremock/mappings:/home/wiremock/mappings
+      - ./src/test/resources/wiremock/__files:/home/wiremock/__files

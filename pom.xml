@@ -61,6 +61,21 @@
         <healenium.version>3.7.0</healenium.version>
         <axe-core-selenium.version>4.13.0</axe-core-selenium.version>
         <ashot.version>1.5.4</ashot.version>
+        <greenmail.version>2.1.16</greenmail.version>
+        <jakarta-mail.version>2.1.5</jakarta-mail.version>
+        <angus-mail.version>2.0.5</angus-mail.version>
+        <totp.version>1.7.1</totp.version>
+        <artemis.version>2.57.0</artemis.version>
+        <jakarta-jms.version>3.1.0</jakarta-jms.version>
+        <awaitility.version>4.4.0</awaitility.version>
+        <wiremock.version>3.13.2</wiremock.version>
+        <pact.version>4.7.7</pact.version>
+        <grpc.version>1.86.0</grpc.version>
+        <protobuf.version>4.36.2</protobuf.version>
+        <protoc-jar-maven-plugin.version>3.11.4</protoc-jar-maven-plugin.version>
+        <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
+        <sshj.version>0.40.0</sshj.version>
+        <sshd.version>2.18.0</sshd.version>
         <allure.version>2.35.5</allure.version>
         <exec-maven-plugin.version>3.6.4</exec-maven-plugin.version>
         <sonar-maven-plugin.version>4.0.0.4121</sonar-maven-plugin.version>
@@ -116,6 +131,88 @@
             <groupId>ru.yandex.qatools.ashot</groupId>
             <artifactId>ashot</artifactId>
             <version>${ashot.version}</version>
+        </dependency>
+        <!-- email.EmailReader — real IMAP client (Jakarta Mail API + Angus Mail, the actual
+             protocol implementation) for @email scenarios, used against
+             hooks.EmailTestInfraHooks' embedded fake SMTP/IMAP server (GreenMail, test-scoped
+             below) by default, or a real mailbox if mailImapHost/mailUsername point at one —
+             see CONTRIBUTING.md "Email, OTP and 2FA automation". -->
+        <dependency>
+            <groupId>jakarta.mail</groupId>
+            <artifactId>jakarta.mail-api</artifactId>
+            <version>${jakarta-mail.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>${angus-mail.version}</version>
+        </dependency>
+        <!-- utils.TotpGenerator — generates/verifies 2FA TOTP codes for @email scenarios. -->
+        <dependency>
+            <groupId>dev.samstevens.totp</groupId>
+            <artifactId>totp</artifactId>
+            <version>${totp.version}</version>
+        </dependency>
+        <!-- grpc.GrpcClient + generated grpc.greeter.* stubs (from src/main/proto/greeter.proto,
+             see the protobuf-maven-plugin build plugin below) for @grpc scenarios — see
+             CONTRIBUTING.md "GraphQL and gRPC support". -->
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty-shaded</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-protobuf</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-stub</artifactId>
+            <version>${grpc.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>${protobuf.version}</version>
+        </dependency>
+        <!-- Generated gRPC code references javax.annotation.Generated, removed from the JDK
+             since Java 9 — this supplies it. -->
+        <dependency>
+            <groupId>org.apache.tomcat</groupId>
+            <artifactId>annotations-api</artifactId>
+            <version>6.0.53</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- ssh.SshClient — real SSH/SCP client (SSHJ, the actual protocol implementation) for
+             @ssh scenarios, used against hooks.SshTestInfraHooks' embedded fake SSH server (Apache
+             MINA SSHD, test-scoped below) by default, or a real server if sshHost/sshPort point at
+             one — see CONTRIBUTING.md "SSH and server utilities". -->
+        <dependency>
+            <groupId>com.hierynomus</groupId>
+            <artifactId>sshj</artifactId>
+            <version>${sshj.version}</version>
+        </dependency>
+        <!-- mq.MessageQueueClient — real JMS client (Jakarta Messaging + Artemis' own client,
+             the actual protocol implementation) for @mq scenarios, used against
+             hooks.MessageQueueTestInfraHooks' embedded fake broker (Apache ActiveMQ Artemis,
+             test-scoped below) by default, or a real broker if mqUrl points at one — see
+             CONTRIBUTING.md "Message queue testing (Kafka / RabbitMQ / MQ)". -->
+        <dependency>
+            <groupId>jakarta.jms</groupId>
+            <artifactId>jakarta.jms-api</artifactId>
+            <version>${jakarta-jms.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.artemis</groupId>
+            <artifactId>artemis-jakarta-client</artifactId>
+            <version>${artemis.version}</version>
+        </dependency>
+        <!-- steps.MessageQueueSteps — polls mq.MessageQueueClient.Listener for an expected event. -->
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+            <version>${awaitility.version}</version>
         </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
@@ -317,6 +414,63 @@
             <version>${jedis-mock.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- hooks.EmailTestInfraHooks — embedded fake SMTP/IMAP server for @email scenarios,
+             same "zero setup on dev" idea as the two fakes just above. -->
+        <dependency>
+            <groupId>com.icegreen</groupId>
+            <artifactId>greenmail</artifactId>
+            <version>${greenmail.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- hooks.MessageQueueTestInfraHooks — embedded fake message broker for @mq scenarios,
+             same "zero setup on dev" idea as the fakes above. -->
+        <dependency>
+            <groupId>org.apache.artemis</groupId>
+            <artifactId>artemis-server</artifactId>
+            <version>${artemis.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- hooks.SshTestInfraHooks — embedded fake SSH server (SCP + SFTP + a small in-JVM exec
+             handler, hooks.ServerLogCommand) for @ssh scenarios, same "zero setup on dev" idea as
+             the fakes above. -->
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-core</artifactId>
+            <version>${sshd.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-scp</artifactId>
+            <version>${sshd.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.sshd</groupId>
+            <artifactId>sshd-sftp</artifactId>
+            <version>${sshd.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- hooks.WireMockTestInfraHooks, steps.WireMockSteps — service virtualization for
+             @wiremock scenarios: an embedded WireMock server here (docker-compose-wiremock.yml
+             runs the exact same stub mappings as a genuinely standalone container instead) —
+             see CONTRIBUTING.md "Service virtualization (WireMock)". -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock</artifactId>
+            <version>${wiremock.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- steps.PactConsumerSteps — consumer-driven contract tests for @pact scenarios (see
+             CONTRIBUTING.md "Contract testing (Pact)"). Framework-agnostic core module (no
+             JUnit5 dependency) — driven directly from a Cucumber step, same as every other
+             integration in this project. -->
+        <dependency>
+            <groupId>au.com.dius.pact</groupId>
+            <artifactId>consumer</artifactId>
+            <version>${pact.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- Test-only — spins up a real, throwaway Postgres in a Docker container for
              db.ContainerDatabaseSuiteListener when run with -Ddb=container (pipeline/CI use),
              so DB tests run against a fresh, fully isolated database every time instead of the
@@ -336,6 +490,15 @@
     </dependencies>
 
     <build>
+        <extensions>
+            <!-- Resolves ${os.detected.classifier} (e.g. windows-x86_64), used below to pick
+                 the right protoc/protoc-gen-grpc-java native executable for this build machine. -->
+            <extension>
+                <groupId>kr.motd.maven</groupId>
+                <artifactId>os-maven-plugin</artifactId>
+                <version>${os-maven-plugin.version}</version>
+            </extension>
+        </extensions>
         <testResources>
             <!-- Default test resources, unfiltered (feature files, JSON test data, config
                  properties) — re-declared explicitly because adding any <testResources> below
@@ -372,6 +535,46 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+            <!-- Generates grpc.greeter.* message/stub classes from src/main/proto/greeter.proto
+                 (see CONTRIBUTING.md "GraphQL and gRPC support") on every build — a "java"
+                 target for the protobuf message classes, a "grpc-java" target for the gRPC
+                 service stubs (GreeterGrpc, its ImplBase/BlockingStub). Chosen over
+                 org.xolstice:protobuf-maven-plugin, whose own temporary-proto-file-directory
+                 cleanup repeatedly failed on this Windows dev machine ("Unable to clean up
+                 temporary proto file directory", a different locked file each retry — looked
+                 like antivirus-scan-during-delete, not a one-off); this plugin runs protoc via
+                 an embedded protoc-jar rather than extracting/cleaning up a native exe's temp
+                 working directory, so it doesn't hit that failure mode. -->
+            <plugin>
+                <groupId>com.github.os72</groupId>
+                <artifactId>protoc-jar-maven-plugin</artifactId>
+                <version>${protoc-jar-maven-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <protocVersion>${protobuf.version}</protocVersion>
+                            <inputDirectories>
+                                <inputDirectory>src/main/proto</inputDirectory>
+                            </inputDirectories>
+                            <outputTargets>
+                                <outputTarget>
+                                    <type>java</type>
+                                    <outputDirectory>target/generated-sources/protobuf/java</outputDirectory>
+                                </outputTarget>
+                                <outputTarget>
+                                    <type>grpc-java</type>
+                                    <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
+                                    <outputDirectory>target/generated-sources/protobuf/grpc-java</outputDirectory>
+                                </outputTarget>
+                            </outputTargets>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <!-- Code-review rule: fails the build on any Thread.sleep() call. Bound to
                  validate so it runs on every mvn compile/test/install, not just an
@@ -564,6 +767,56 @@
             <properties>
                 <cucumber.filter.tags>@visual</cucumber.filter.tags>
             </properties>
+        </profile>
+        <profile>
+            <id>pact</id>
+            <properties>
+                <cucumber.filter.tags>@pact</cucumber.filter.tags>
+            </properties>
+        </profile>
+        <!-- Provider verification (Pact JVM Maven plugin) — NOT bound to the default build,
+             since it needs "ObjectsApi" (WireMock, loaded with a mapping matching the recorded
+             consumer contract — see get-pact-demo-object.json) already reachable at
+             localhost:8089 (docker-compose-wiremock.yml) before this runs. See
+             CONTRIBUTING.md "Contract testing (Pact)".
+               mvn test -Ppact                 # generates target/pacts/*.json
+               docker compose -f docker-compose-wiremock.yml up -d
+               mvn verify -Ppact-verify        # fails the build on a contract break -->
+        <profile>
+            <id>pact-verify</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>au.com.dius.pact.provider</groupId>
+                        <artifactId>maven</artifactId>
+                        <version>${pact.version}</version>
+                        <configuration>
+                            <serviceProviders>
+                                <serviceProvider>
+                                    <name>ObjectsApi</name>
+                                    <protocol>http</protocol>
+                                    <host>localhost</host>
+                                    <port>8089</port>
+                                    <consumers>
+                                        <consumer>
+                                            <name>AutomationFramework</name>
+                                            <pactUrl>file:${project.basedir}/target/pacts/AutomationFramework-ObjectsApi.json</pactUrl>
+                                        </consumer>
+                                    </consumers>
+                                </serviceProvider>
+                            </serviceProviders>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>verify</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <profile>
             <id>desktop</id>

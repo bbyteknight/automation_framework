@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/objects/pact-demo"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "pact-demo",
+      "name": "Pact Demo Object",
+      "data": {
+        "source": "pact-contract"
+      }
+    }
+  }
+}

@@ -87,3 +87,42 @@ steps:
       targetPath: '$(System.DefaultWorkingDirectory)/test-output'
       artifact: 'extent-reports'
       publishLocation: 'pipeline'
+
+  # Contract testing (Pact) — see CONTRIBUTING.md "Contract testing (Pact)". Required (not
+  # continueOnError), so a contract break fails the pipeline here, before any later
+  # integration/deploy stage would otherwise pick up the regression.
+  - task: Maven@4
+    displayName: 'Generate Pact consumer contracts'
+    inputs:
+      mavenPomFile: 'pom.xml'
+      goals: 'test'
+      options: '-Ppact -Denv=${{ parameters.environment }} -Dheadless=true'
+      javaHomeOption: 'JDKVersion'
+      mavenVersionOption: 'Default'
+
+  - task: DockerCompose@0
+    displayName: 'Start WireMock (stands in for the Objects API provider for verification)'
+    inputs:
+      action: 'Run services'
+      dockerComposeFile: 'docker-compose-wiremock.yml'
+
+  - task: Maven@4
+    displayName: 'Verify provider contract (fails the pipeline on a contract break)'
+    inputs:
+      mavenPomFile: 'pom.xml'
+      goals: 'verify'
+      options: '-Ppact-verify'
+      javaHomeOption: 'JDKVersion'
+      mavenVersionOption: 'Default'
+
+  # Only runs once PACT_BROKER_URL is actually set up as a pipeline variable (see
+  # CONTRIBUTING.md) — never breaks the build over a broker that isn't provisioned yet.
+  - task: Maven@4
+    displayName: 'Publish Pact contracts to the Pact Broker'
+    condition: and(succeeded(), ne(variables['PACT_BROKER_URL'], ''))
+    inputs:
+      mavenPomFile: 'pom.xml'
+      goals: 'pact:publish'
+      options: '-DpactBrokerUrl=$(PACT_BROKER_URL) -DpactBrokerToken=$(PACT_BROKER_TOKEN) -DprojectVersion=$(Build.BuildNumber)'
+      javaHomeOption: 'JDKVersion'
+      mavenVersionOption: 'Default'

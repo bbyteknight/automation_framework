@@ -1,0 +1,34 @@
+# Pact Broker — stores and shares consumer contracts between consumer and provider teams (see
+# CONTRIBUTING.md "Contract testing (Pact)"). Separate from the other docker-compose files,
+# since it's only needed when actually publishing/sharing contracts, not for a local
+# consumer-contract-only run (mvn test -Ppact needs no broker at all).
+#
+#   docker compose -f docker-compose-pact-broker.yml up -d
+#
+# UI/API at http://localhost:9292 once started. Change POSTGRES_PASSWORD before using this
+# anywhere but local/throwaway use. Publish this project's generated contracts to it with:
+#
+#   mvn pact:publish -DpactBrokerUrl=http://localhost:9292 -DprojectVersion=<build-version>
+services:
+  pact-broker-db:
+    image: postgres:15.5-alpine
+    container_name: pact-broker-db
+    environment:
+      POSTGRES_DB: pact_broker
+      POSTGRES_USER: pact_broker
+      POSTGRES_PASSWORD: pact_broker_pass
+    ports:
+      - "5433:5432"
+
+  pact-broker:
+    image: pactfoundation/pact-broker:latest
+    container_name: pact-broker
+    depends_on:
+      - pact-broker-db
+    environment:
+      PACT_BROKER_DATABASE_HOST: pact-broker-db
+      PACT_BROKER_DATABASE_NAME: pact_broker
+      PACT_BROKER_DATABASE_USERNAME: pact_broker
+      PACT_BROKER_DATABASE_PASSWORD: pact_broker_pass
+    ports:
+      - "9292:9292"

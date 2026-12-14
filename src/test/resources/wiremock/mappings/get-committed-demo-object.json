@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPath": "/objects/committed-demo"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "committed-demo",
+      "name": "Committed Demo Object",
+      "data": {
+        "source": "committed-mapping"
+      }
+    }
+  }
+}
