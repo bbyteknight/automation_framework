@@ -7,6 +7,7 @@ import io.appium.java_client.windows.options.WindowsOptions;
 import io.github.bonigarcia.wdm.WebDriverManager;
 import org.openqa.selenium.Capabilities;
 import org.openqa.selenium.MutableCapabilities;
+import org.openqa.selenium.Proxy;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
@@ -15,6 +16,7 @@ import org.openqa.selenium.edge.EdgeOptions;
 import org.openqa.selenium.firefox.FirefoxDriver;
 import org.openqa.selenium.firefox.FirefoxOptions;
 import org.openqa.selenium.remote.AbstractDriverOptions;
+import org.openqa.selenium.remote.CapabilityType;
 import org.openqa.selenium.remote.LocalFileDetector;
 import org.openqa.selenium.remote.RemoteWebDriver;
 
@@ -146,6 +148,7 @@ public class DriverFactory {
             options.addArguments("--headless=new");
         }
         enableBiDi(options);
+        applyZapProxyIfEnabled(options);
         return options;
     }
 
@@ -156,6 +159,7 @@ public class DriverFactory {
             options.addArguments("--headless");
         }
         enableBiDi(options);
+        applyZapProxyIfEnabled(options);
         return options;
     }
 
@@ -167,7 +171,24 @@ public class DriverFactory {
             options.addArguments("--headless=new");
         }
         enableBiDi(options);
+        applyZapProxyIfEnabled(options);
         return options;
+    }
+
+    /**
+     * Routes this browser's traffic through a running OWASP ZAP daemon (see
+     * docker-compose-zap.yml) when zapEnabled=true, so its passive scanner sees every request/
+     * response a @web scenario makes — see CONTRIBUTING.md "Security scanning (OWASP ZAP)".
+     * Off by default: a dev machine without the ZAP container running shouldn't have every web
+     * scenario suddenly fail to load pages through a dead proxy.
+     */
+    private static void applyZapProxyIfEnabled(MutableCapabilities options) {
+        if (!ConfigReader.get("zapEnabled", "false").equalsIgnoreCase("true")) {
+            return;
+        }
+        String proxyAddress = ConfigReader.get("zapHost", "localhost") + ":" + ConfigReader.get("zapPort", "8080");
+        Proxy proxy = new Proxy().setHttpProxy(proxyAddress).setSslProxy(proxyAddress);
+        options.setCapability(CapabilityType.PROXY, proxy);
     }
 
     // Requesting this capability is what makes the driver actually open a BiDi WebSocket and

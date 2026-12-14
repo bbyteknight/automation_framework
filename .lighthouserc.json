@@ -1,0 +1,26 @@
+{
+  "ci": {
+    "collect": {
+      "url": [
+        "https://the-internet.herokuapp.com/",
+        "https://the-internet.herokuapp.com/login",
+        "https://the-internet.herokuapp.com/dynamic_content"
+      ],
+      "numberOfRuns": 3,
+      "settings": {
+        "chromeFlags": "--headless=new --no-sandbox --disable-dev-shm-usage"
+      }
+    },
+    "assert": {
+      "assertions": {
+        "categories:performance": ["error", { "minScore": 0.5 }],
+        "categories:accessibility": ["error", { "minScore": 0.85 }],
+        "categories:seo": ["error", { "minScore": 0.7 }]
+      }
+    },
+    "upload": {
+      "target": "filesystem",
+      "outputDir": "./target/lighthouse"
+    }
+  }
+}

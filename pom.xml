@@ -76,6 +76,9 @@
         <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
         <sshj.version>0.40.0</sshj.version>
         <sshd.version>2.18.0</sshd.version>
+        <gatling.version>3.13.5</gatling.version>
+        <gatling-maven-plugin.version>4.16.3</gatling-maven-plugin.version>
+        <zap-clientapi.version>1.17.0</zap-clientapi.version>
         <allure.version>2.35.5</allure.version>
         <exec-maven-plugin.version>3.6.4</exec-maven-plugin.version>
         <sonar-maven-plugin.version>4.0.0.4121</sonar-maven-plugin.version>
@@ -87,6 +90,27 @@
         <sonar.organization>bbyteknight</sonar.organization>
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     </properties>
+
+    <!-- Forces a single, consistent Netty version across the whole classpath. Without this,
+         io.grpc:grpc-netty-shaded (added for @grpc scenarios — see CONTRIBUTING.md "GraphQL and
+         gRPC support") pulls unshaded io.netty:netty-transport/netty-codec/netty-handler at
+         4.1.116.Final, while io.gatling.highcharts:gatling-charts-highcharts (added for @gatling
+         load tests — see CONTRIBUTING.md "Performance testing (Gatling)") pulls io.netty's other
+         jars at 4.1.137.Final. Mixing those breaks at runtime with a binary-incompatible
+         NoSuchMethodError (ZlibCodecFactory.newZlibDecoder) the moment a Gatling simulation makes
+         its first HTTP call — confirmed by actually running one and reading that exact failure.
+         Pinning every io.netty artifact to the newer version (the one Gatling needs) resolves it. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>4.1.137.Final</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -487,6 +511,27 @@
             <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- gatling.* simulations — load testing against this project's own API contract (reuses
+             api.models.request.CreateObjectRequest, testdata.TestDataGenerator, and the /objects
+             endpoint shape api.clients.ObjectClient wraps). Pulls in gatling-app/gatling-core-java/
+             gatling-http-java transitively — see CONTRIBUTING.md "Performance testing (Gatling)". -->
+        <dependency>
+            <groupId>io.gatling.highcharts</groupId>
+            <artifactId>gatling-charts-highcharts</artifactId>
+            <version>${gatling.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- security.ZapClient + security.ZapReportGenerator — OWASP ZAP's official Java API
+             client, used to drive a real ZAP daemon (docker-compose-zap.yml) that passively
+             scans browser (utils.DriverFactory) and REST Assured (api.specs.RequestSpecFactory)
+             traffic routed through it as a proxy — see CONTRIBUTING.md "Security scanning
+             (OWASP ZAP)". Compile scope (not test): ZapReportGenerator is a manual/pipeline-run
+             entry point under src/main/java, same shape as ai.LlmFailureSummarizer. -->
+        <dependency>
+            <groupId>org.zaproxy</groupId>
+            <artifactId>zap-clientapi</artifactId>
+            <version>${zap-clientapi.version}</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -535,6 +580,17 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+            <!-- gatling.*Simulation load tests (see CONTRIBUTING.md "Performance testing
+                 (Gatling)"). Deliberately bound to no phase/goal here — a plain `mvn test` never
+                 runs it. The pipeline's separate performance-testing stage invokes it explicitly:
+                 `mvn gatling:test -Dgatling.simulationClass=gatling.<SimulationName>`. failOnError
+                 defaults to true, so a breached threshold assertion fails that Maven invocation
+                 (and therefore that pipeline stage) — no extra config needed. -->
+            <plugin>
+                <groupId>io.gatling</groupId>
+                <artifactId>gatling-maven-plugin</artifactId>
+                <version>${gatling-maven-plugin.version}</version>
             </plugin>
             <!-- Generates grpc.greeter.* message/stub classes from src/main/proto/greeter.proto
                  (see CONTRIBUTING.md "GraphQL and gRPC support") on every build — a "java"

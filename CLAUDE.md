@@ -29,6 +29,7 @@ role — don't invent a new package for something that fits one already here:
 | `email` | `EmailReader` — real IMAP client (Jakarta Mail + Angus Mail) for `@email` scenarios, used against an embedded fake SMTP/IMAP server (GreenMail) by default or a real mailbox via config. |
 | `mq` | `MessageQueueClient` — real JMS client (Jakarta Messaging + Artemis) for `@mq` scenarios, used against an embedded fake broker (Apache ActiveMQ Artemis) by default or a real broker via config. |
 | `ssh` | `SshClient` — real SSH/SCP client (SSHJ) for `@ssh` scenarios, used against an embedded fake SSH server (Apache MINA SSHD) by default or a real server via config. |
+| `security` | `ZapClient` — OWASP ZAP's official Java API client, driving a real ZAP daemon (Docker, `docker-compose-zap.yml`) that `utils.DriverFactory`/`api.specs.RequestSpecFactory` route traffic through when `zapEnabled=true`. `ZapReportGenerator` is a manual/pipeline entry point (same shape as `ai.LlmFailureSummarizer`) that generates the HTML report and fails the build on a High-risk alert. |
 | `config` | `ConfigReader` and environment/properties loading. |
 | `context` | `ScenarioContext` / `GlobalContext` — cross-step state. |
 | `testdata`, `testdata/model` | Test data readers and their POJOs. |
@@ -38,6 +39,7 @@ role — don't invent a new package for something that fits one already here:
 | `steps` (test) | Cucumber step definitions, one class per feature's domain (e.g. `LoginSteps`, `NetworkMockSteps`). |
 | `hooks` (test) | `Hooks` — `@Before`/`@After`/`@AfterStep` only. Don't put step definitions here. |
 | `runners` (test) | TestNG/Cucumber runner classes. |
+| `gatling` (test) | Gatling Java DSL load-test simulations (`*Simulation` classes), run separately via `mvn gatling:test` — never wired into the Cucumber/TestNG suite. |
 | `db` (test) | DB-specific step definitions/test support, mirrors `db` under main. |
 
 Rule of thumb: if it's reusable production logic, it goes under

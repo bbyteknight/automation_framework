@@ -1299,6 +1299,138 @@ is never committed) or the `SSH_PASSWORD` secret (see `SECRETS.md`) when no key 
   authenticates against this in-memory fake server for the lifetime of the test JVM, the same
   idea as `hooks.EmailTestInfraHooks.TEST_MAILBOX_PASSWORD`.
 
+### Performance testing (Gatling)
+
+`gatling.ObjectApiScenarios` defines a load-test scenario that reuses this framework's own
+production code the same way a real load target would: the `/objects` endpoint shape
+`api.clients.ObjectClient` wraps, the actual request POJO (`api.models.request.CreateObjectRequest`,
+serialized via Jackson — not a hand-rolled JSON string), and the same unique-data generator
+(`testdata.TestDataGenerator`) the functional API suite uses. Two `Simulation` subclasses run that
+same scenario at different load profiles:
+
+- **`gatling.ObjectApiSmokeLoadSimulation`** — a handful of users (`rampUsers(5).during(10s)`),
+  strict thresholds (p95 response time < 500ms, 0% failed requests). Confirms the baseline is
+  healthy before a heavier run.
+- **`gatling.ObjectApiStressSimulation`** — ramps the arrival rate well past the smoke baseline
+  (`rampUsersPerSec(1).to(50).during(30s)`), looser thresholds (p95 < 2000ms, ≤1% failed requests)
+  — a stress test's point is to confirm the system degrades gracefully under load it isn't sized
+  for, not to demand smoke-load latency at 10x the traffic.
+
+```java
+global().responseTime().percentile(95).lt(500),
+global().failedRequests().percent().lte(0.0)
+```
+
+Run either one directly:
+
+```
+mvn gatling:test -Dgatling.simulationClass=gatling.ObjectApiSmokeLoadSimulation
+mvn gatling:test -Dgatling.simulationClass=gatling.ObjectApiStressSimulation
+```
+
+The `gatling-maven-plugin` build plugin is deliberately bound to no phase/goal, so a plain
+`mvn test` never runs these — they're invoked explicitly, the same way `mvn verify -Ppact-verify`
+is a separate step from the main suite. `failOnError` defaults to `true` for this plugin, so a
+breached threshold assertion fails that Maven invocation's exit code — see "In CI" below for how
+the pipeline surfaces that as its own failing stage.
+
+**Why an embedded WireMock stub, not the real public sandbox**: this project's functional API
+tests point at the real public `api.restful-api.dev` sandbox (`ObjectClient`'s normal target),
+which is fine for occasional functional assertions but not for load-test traffic — repeatedly
+ramping tens of requests/second at a shared third-party free service would be irresponsible and
+could get this project rate-limited or banned. Each simulation's `before()`/`after()` instead
+starts/stops its own embedded WireMock server (`ObjectApiScenarios#startStubbedBackend`) stubbing
+the same three `/objects` calls — Gatling forks a separate JVM per simulation run, so it can't
+share `hooks.WireMockTestInfraHooks`' Cucumber-run instance, hence the independent copy here. This
+still genuinely load-tests the real HTTP path (Gatling's actual async HTTP engine, real sockets,
+real JSON (de)serialization) — only the backend responding is a local stub, not a correctness gap
+in the load test itself, which asserts on timing/error-rate, not business logic.
+
+**Adding another simulation**: write a new `*Simulation` class under `src/test/java/gatling/`,
+reusing `ObjectApiScenarios`' scenario/protocol builders (or a new sibling scenario class, for a
+different endpoint) and run it the same way via `-Dgatling.simulationClass=...`.
+
+### Security scanning (OWASP ZAP)
+
+`security.ZapClient` wraps OWASP ZAP's official Java API client (`org.zaproxy:zap-clientapi`) to
+drive a real ZAP daemon running in Docker — unlike every other integration in this project, there
+is no pure-Java embeddable fake for ZAP, so this card genuinely needs the container:
+
+```
+docker compose -f docker-compose-zap.yml up -d
+```
+
+With `zapEnabled=true` (`-DzapEnabled=true`, default `false` — see dev.properties),
+`utils.DriverFactory` and `api.specs.RequestSpecFactory` both route their traffic (browser and
+REST Assured respectively) through ZAP as an HTTP/HTTPS proxy. ZAP's **passive** scanner analyzes
+that proxied traffic automatically as it flows through — nothing here triggers an active
+scan/spider (that would be a deliberate attack against whatever's on the other end, not what this
+card asks for: "run passive security scans while UI and API tests execute"). `hooks.ZapTestInfraHooks`
+fails the suite fast with a clear message if the ZAP daemon isn't actually reachable, rather than
+letting every scenario fail one-by-one with an opaque proxy-connection error.
+
+**Generating the report and enforcing fail criteria** is a separate explicit step
+(`security.ZapReportGenerator`), run the same way as `ai.LlmFailureSummarizer`:
+
+```
+mvn exec:java -Dexec.mainClass=security.ZapReportGenerator -DzapEnabled=true
+```
+
+Run this *after* the full regression suite, so every scenario's proxied traffic has already been
+passively scanned. It waits for ZAP's passive-scan queue to drain, writes ZAP's own HTML report to
+`target/zap-report.html`, and fails (non-zero exit) if more than `zapMaxAllowedHighRiskAlerts`
+(default `0`) High-risk alerts were raised. This is deliberately NOT a Cucumber `@AfterAll` hook:
+Surefire runs with `testFailureIgnore=true` here (see pom.xml), so a hook throwing wouldn't
+reliably fail `mvn test`/the pipeline — a separate step with its own exit code is the same
+"separate explicit step" pattern already used by `-Ppact-verify` and `gatling:test`.
+
+**Credentials**: `docker-compose-zap.yml`'s `api.key` is a throwaway, short-lived local credential
+for this ephemeral container, not a real secret (same idea as `hooks.SshTestInfraHooks`' embedded
+test password) — it must match `zapApiKey` in dev.properties. Never reuse that value, or put a
+real ZAP instance's API key, in a committed properties file; see SECRETS.md if this is ever
+pointed at a shared/real ZAP instance instead of the local container.
+
+### Web performance audits (Lighthouse)
+
+Runs Google's Lighthouse CLI (via `@lhci/cli`, Lighthouse CI's own wrapper) against this suite's
+key pages — `.lighthouserc.json`'s `ci.collect.url` list, currently the-internet.herokuapp.com's
+home page, `/login` (this suite's `baseUrl`), and `/dynamic_content` (also used by
+`visual_regression.feature`). This is Node tooling, not Maven/Java — `package.json` pins
+`@lhci/cli` as the only dependency, nothing else in this repo depends on Node.
+
+```
+npm ci
+npm run lighthouse     # == lhci autorun
+```
+
+`lhci autorun` runs Lighthouse 3 times per URL (`numberOfRuns: 3` — the median run is what gets
+asserted, smoothing out normal run-to-run noise), checks each page's performance/accessibility/seo
+category score against the thresholds below, and writes every run's HTML+JSON report to
+`target/lighthouse/` (`ci.upload.target: filesystem` — no Lighthouse CI *server* is set up; that
+would add real infrastructure this card's Definition of Done doesn't call for). It exits non-zero
+on any breached threshold — there's no separate assert step, `lhci autorun` **is** the
+enforcement:
+
+```json
+"categories:performance": ["error", { "minScore": 0.5 }],
+"categories:accessibility": ["error", { "minScore": 0.85 }],
+"categories:seo": ["error", { "minScore": 0.7 }]
+```
+
+These thresholds were set from this suite's own real measured baseline (performance ~0.58–0.60,
+accessibility 0.93–1.0, seo 0.75–0.91 across the three pages — the-internet.herokuapp.com is an
+old, deliberately unoptimized demo site, hence the modest performance floor), each with some
+headroom below the lowest real score seen — tune them for your own target site's actual standards.
+
+**"Lighthouse scores are tracked per build"**: every pipeline run's `target/lighthouse/` (every
+HTML/JSON report plus `manifest.json`, which summarizes every run's category scores) is published
+as the `lighthouse-reports` pipeline artifact — see "In CI" below. Azure Pipelines retains each
+build's artifacts, so scores are inspectable per build without needing a Lighthouse CI *server*
+backend (a heavier piece of infrastructure this card's checklist didn't ask for).
+
+**Adding another key page**: add its URL to `.lighthouserc.json`'s `ci.collect.url` array — no
+code change needed.
+
 ### Step definitions
 
 Add a `<Feature>Steps.java` class under `steps/` — it's auto-discovered

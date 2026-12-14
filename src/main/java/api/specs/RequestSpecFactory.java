@@ -23,19 +23,33 @@ public final class RequestSpecFactory {
 
     /** Same as {@link #baseSpec()}, but against an explicit base URI (for clients targeting a different host). */
     public static RequestSpecification baseSpec(String baseUri) {
-        return new RequestSpecBuilder()
+        return applyZapProxyIfEnabled(new RequestSpecBuilder()
                 .setBaseUri(baseUri)
                 .setContentType(ContentType.JSON)
                 .setAccept(ContentType.JSON)
-                .addFilter(new ApiLoggingFilter())
+                .addFilter(new ApiLoggingFilter()))
                 .build();
     }
 
     /** Same as {@link #baseSpec()}, plus a Bearer token resolved via AuthManager. */
     public static RequestSpecification authenticatedSpec() {
-        return new RequestSpecBuilder()
+        return applyZapProxyIfEnabled(new RequestSpecBuilder()
                 .addRequestSpecification(baseSpec())
-                .addHeader("Authorization", "Bearer " + AuthManager.getAccessToken())
+                .addHeader("Authorization", "Bearer " + AuthManager.getAccessToken()))
                 .build();
+    }
+
+    /**
+     * Routes REST Assured's traffic through a running OWASP ZAP daemon (see
+     * docker-compose-zap.yml) when zapEnabled=true, so its passive scanner sees every API
+     * request/response too, not just browser traffic — see CONTRIBUTING.md "Security scanning
+     * (OWASP ZAP)". Off by default, same reasoning as utils.DriverFactory's own ZAP wiring.
+     */
+    private static RequestSpecBuilder applyZapProxyIfEnabled(RequestSpecBuilder builder) {
+        if (ConfigReader.get("zapEnabled", "false").equalsIgnoreCase("true")) {
+            builder.setProxy(ConfigReader.get("zapHost", "localhost"),
+                    Integer.parseInt(ConfigReader.get("zapPort", "8080")));
+        }
+        return builder;
     }
 }

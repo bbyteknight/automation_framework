@@ -27,102 +27,232 @@ variables:
   - name: MAVEN_OPTS
     value: '-Dmaven.repo.local=$(Pipeline.Workspace)/.m2/repository'
 
-steps:
-  - task: UseJavaVersion@1
-    displayName: 'Set up JDK 21'
-    inputs:
-      versionSpec: '21'
-      jdkArchitectureOption: 'x64'
+stages:
+  - stage: Tests
+    jobs:
+      - job: Automation
+        steps:
+          - task: UseJavaVersion@1
+            displayName: 'Set up JDK 21'
+            inputs:
+              versionSpec: '21'
+              jdkArchitectureOption: 'x64'
 
-  - task: Cache@2
-    displayName: 'Cache Maven local repository'
-    inputs:
-      key: 'maven | "$(Agent.OS)" | pom.xml'
-      restoreKeys: |
-        maven | "$(Agent.OS)"
-      path: '$(Pipeline.Workspace)/.m2/repository'
+          - task: Cache@2
+            displayName: 'Cache Maven local repository'
+            inputs:
+              key: 'maven | "$(Agent.OS)" | pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: '$(Pipeline.Workspace)/.m2/repository'
 
-  - task: AzureKeyVault@2
-    displayName: 'Fetch secrets from Azure Key Vault'
-    inputs:
-      azureSubscription: '<your-azure-service-connection-name>'
-      KeyVaultName: '<your-key-vault-name>'
-      SecretsFilter: 'LOGIN-USERNAME,LOGIN-PASSWORD,API-TOKEN,API-CLIENT-ID,API-CLIENT-SECRET,MOBILE-USERNAME,MOBILE-PASSWORD,APPIUM-CLOUD-API-KEY'
-      RunAsPreJob: false
+          - task: AzureKeyVault@2
+            displayName: 'Fetch secrets from Azure Key Vault'
+            inputs:
+              azureSubscription: '<your-azure-service-connection-name>'
+              KeyVaultName: '<your-key-vault-name>'
+              SecretsFilter: 'LOGIN-USERNAME,LOGIN-PASSWORD,API-TOKEN,API-CLIENT-ID,API-CLIENT-SECRET,MOBILE-USERNAME,MOBILE-PASSWORD,APPIUM-CLOUD-API-KEY'
+              RunAsPreJob: false
 
-  - task: Maven@4
-    displayName: 'Run automation suite (mvn clean test)'
-    inputs:
-      mavenPomFile: 'pom.xml'
-      goals: 'clean test'
-      options: '-Denv=${{ parameters.environment }} -Dheadless=true'
-      publishJUnitResults: true
-      testResultsFiles: '**/surefire-reports/*.xml'
-      javaHomeOption: 'JDKVersion'
-      mavenVersionOption: 'Default'
-    env:
-      # Key Vault secret names use hyphens (Key Vault doesn't allow underscores);
-      # map each back to the UPPER_SNAKE_CASE env var name ConfigReader expects.
-      LOGIN_USERNAME: $(LOGIN-USERNAME)
-      LOGIN_PASSWORD: $(LOGIN-PASSWORD)
-      API_TOKEN: $(API-TOKEN)
-      API_CLIENT_ID: $(API-CLIENT-ID)
-      API_CLIENT_SECRET: $(API-CLIENT-SECRET)
-      MOBILE_USERNAME: $(MOBILE-USERNAME)
-      MOBILE_PASSWORD: $(MOBILE-PASSWORD)
-      APPIUM_CLOUD_API_KEY: $(APPIUM-CLOUD-API-KEY)
+          # Security scanning (OWASP ZAP) — see CONTRIBUTING.md "Security scanning (OWASP ZAP)".
+          # Started before the suite runs (not after), so the Maven run below with
+          # -DzapEnabled=true routes every @web/@api scenario's traffic through it as a proxy —
+          # hooks.ZapTestInfraHooks fails fast if it isn't reachable in time.
+          - task: DockerCompose@0
+            displayName: 'Start OWASP ZAP (Docker)'
+            inputs:
+              action: 'Run services'
+              dockerComposeFile: 'docker-compose-zap.yml'
 
-  - task: PublishTestResults@2
-    displayName: 'Publish test results'
-    condition: succeededOrFailed()
-    inputs:
-      testResultsFormat: 'JUnit'
-      testResultsFiles: '**/surefire-reports/*.xml'
-      mergeTestResults: true
+          - task: Maven@4
+            displayName: 'Run automation suite (mvn clean test)'
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'clean test'
+              options: '-Denv=${{ parameters.environment }} -Dheadless=true -DzapEnabled=true'
+              publishJUnitResults: true
+              testResultsFiles: '**/surefire-reports/*.xml'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+            env:
+              # Key Vault secret names use hyphens (Key Vault doesn't allow underscores);
+              # map each back to the UPPER_SNAKE_CASE env var name ConfigReader expects.
+              LOGIN_USERNAME: $(LOGIN-USERNAME)
+              LOGIN_PASSWORD: $(LOGIN-PASSWORD)
+              API_TOKEN: $(API-TOKEN)
+              API_CLIENT_ID: $(API-CLIENT-ID)
+              API_CLIENT_SECRET: $(API-CLIENT-SECRET)
+              MOBILE_USERNAME: $(MOBILE-USERNAME)
+              MOBILE_PASSWORD: $(MOBILE-PASSWORD)
+              APPIUM_CLOUD_API_KEY: $(APPIUM-CLOUD-API-KEY)
 
-  - task: PublishPipelineArtifact@1
-    displayName: 'Publish ExtentReports + screenshots'
-    condition: succeededOrFailed()
-    inputs:
-      targetPath: '$(System.DefaultWorkingDirectory)/test-output'
-      artifact: 'extent-reports'
-      publishLocation: 'pipeline'
+          - task: PublishTestResults@2
+            displayName: 'Publish test results'
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: 'JUnit'
+              testResultsFiles: '**/surefire-reports/*.xml'
+              mergeTestResults: true
 
-  # Contract testing (Pact) — see CONTRIBUTING.md "Contract testing (Pact)". Required (not
-  # continueOnError), so a contract break fails the pipeline here, before any later
-  # integration/deploy stage would otherwise pick up the regression.
-  - task: Maven@4
-    displayName: 'Generate Pact consumer contracts'
-    inputs:
-      mavenPomFile: 'pom.xml'
-      goals: 'test'
-      options: '-Ppact -Denv=${{ parameters.environment }} -Dheadless=true'
-      javaHomeOption: 'JDKVersion'
-      mavenVersionOption: 'Default'
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish ExtentReports + screenshots'
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/test-output'
+              artifact: 'extent-reports'
+              publishLocation: 'pipeline'
 
-  - task: DockerCompose@0
-    displayName: 'Start WireMock (stands in for the Objects API provider for verification)'
-    inputs:
-      action: 'Run services'
-      dockerComposeFile: 'docker-compose-wiremock.yml'
+          # Separate explicit step (same pattern as Pact verify / Gatling below): waits for ZAP's
+          # passive-scan queue to drain, writes target/zap-report.html, and fails this step
+          # (non-zero exit) if any High-risk alert was raised — see CONTRIBUTING.md "Security
+          # scanning (OWASP ZAP)". Runs even if the suite above had failures, so a security
+          # report is still produced every regression run.
+          - task: Maven@4
+            displayName: 'Generate ZAP security report (fails on High-risk alerts)'
+            condition: succeededOrFailed()
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'exec:java'
+              options: '-Dexec.mainClass=security.ZapReportGenerator -DzapEnabled=true'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
 
-  - task: Maven@4
-    displayName: 'Verify provider contract (fails the pipeline on a contract break)'
-    inputs:
-      mavenPomFile: 'pom.xml'
-      goals: 'verify'
-      options: '-Ppact-verify'
-      javaHomeOption: 'JDKVersion'
-      mavenVersionOption: 'Default'
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish ZAP security report'
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/target/zap-report.html'
+              artifact: 'zap-report'
+              publishLocation: 'pipeline'
 
-  # Only runs once PACT_BROKER_URL is actually set up as a pipeline variable (see
-  # CONTRIBUTING.md) — never breaks the build over a broker that isn't provisioned yet.
-  - task: Maven@4
-    displayName: 'Publish Pact contracts to the Pact Broker'
-    condition: and(succeeded(), ne(variables['PACT_BROKER_URL'], ''))
-    inputs:
-      mavenPomFile: 'pom.xml'
-      goals: 'pact:publish'
-      options: '-DpactBrokerUrl=$(PACT_BROKER_URL) -DpactBrokerToken=$(PACT_BROKER_TOKEN) -DprojectVersion=$(Build.BuildNumber)'
-      javaHomeOption: 'JDKVersion'
-      mavenVersionOption: 'Default'
+          # Contract testing (Pact) — see CONTRIBUTING.md "Contract testing (Pact)". Required (not
+          # continueOnError), so a contract break fails the pipeline here, before any later
+          # integration/deploy stage would otherwise pick up the regression.
+          - task: Maven@4
+            displayName: 'Generate Pact consumer contracts'
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'test'
+              options: '-Ppact -Denv=${{ parameters.environment }} -Dheadless=true'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+
+          - task: DockerCompose@0
+            displayName: 'Start WireMock (stands in for the Objects API provider for verification)'
+            inputs:
+              action: 'Run services'
+              dockerComposeFile: 'docker-compose-wiremock.yml'
+
+          - task: Maven@4
+            displayName: 'Verify provider contract (fails the pipeline on a contract break)'
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'verify'
+              options: '-Ppact-verify'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+
+          # Only runs once PACT_BROKER_URL is actually set up as a pipeline variable (see
+          # CONTRIBUTING.md) — never breaks the build over a broker that isn't provisioned yet.
+          - task: Maven@4
+            displayName: 'Publish Pact contracts to the Pact Broker'
+            condition: and(succeeded(), ne(variables['PACT_BROKER_URL'], ''))
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'pact:publish'
+              options: '-DpactBrokerUrl=$(PACT_BROKER_URL) -DpactBrokerToken=$(PACT_BROKER_TOKEN) -DprojectVersion=$(Build.BuildNumber)'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+
+  # Performance testing (Gatling) — see CONTRIBUTING.md "Performance testing (Gatling)". A
+  # separate stage (not steps bolted onto the Tests job above), so a load-test run — and any
+  # threshold breach — has its own pass/fail result and timeline, independent of the functional
+  # suite above. Runs only after Tests succeeds, since there's no reason to load-test a build
+  # whose functional suite is already red.
+  - stage: PerformanceTests
+    displayName: 'Performance testing (Gatling)'
+    dependsOn: Tests
+    condition: succeeded()
+    jobs:
+      - job: Gatling
+        steps:
+          - task: UseJavaVersion@1
+            displayName: 'Set up JDK 21'
+            inputs:
+              versionSpec: '21'
+              jdkArchitectureOption: 'x64'
+
+          - task: Cache@2
+            displayName: 'Cache Maven local repository'
+            inputs:
+              key: 'maven | "$(Agent.OS)" | pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: '$(Pipeline.Workspace)/.m2/repository'
+
+          # Smoke-load first: fails fast on a broken baseline before spending time on the
+          # heavier stress run below. Each simulation starts/stops its own embedded WireMock
+          # stub (see ObjectApiScenarios) — no external dependency, nothing to provision here.
+          - task: Maven@4
+            displayName: 'Gatling: smoke-load scenario'
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'gatling:test'
+              options: '-Dgatling.simulationClass=gatling.ObjectApiSmokeLoadSimulation'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+
+          - task: Maven@4
+            displayName: 'Gatling: stress scenario'
+            inputs:
+              mavenPomFile: 'pom.xml'
+              goals: 'gatling:test'
+              options: '-Dgatling.simulationClass=gatling.ObjectApiStressSimulation'
+              javaHomeOption: 'JDKVersion'
+              mavenVersionOption: 'Default'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Gatling HTML reports'
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/target/gatling'
+              artifact: 'gatling-reports'
+              publishLocation: 'pipeline'
+
+  # Web performance audits (Lighthouse) — see CONTRIBUTING.md "Web performance audits
+  # (Lighthouse)". A separate stage, same reasoning as PerformanceTests above: Lighthouse scores
+  # have their own pass/fail result and timeline, independent of the functional suite, and this
+  # tooling is Node-based (lhci), not Maven, so it doesn't belong inside the Tests job. Runs only
+  # after Tests succeeds.
+  - stage: LighthouseAudits
+    displayName: 'Web performance audits (Lighthouse)'
+    dependsOn: Tests
+    condition: succeeded()
+    jobs:
+      - job: Lighthouse
+        steps:
+          - task: NodeTool@0
+            displayName: 'Set up Node.js'
+            inputs:
+              versionSpec: '22.x'
+
+          - script: npm ci
+            displayName: 'Install @lhci/cli (npm ci)'
+
+          # lhci autorun: runs Lighthouse against every URL in .lighthouserc.json (3 runs each,
+          # the median is what gets asserted), checks each against the performance/
+          # accessibility/seo score thresholds defined there, and dumps every HTML+JSON report to
+          # target/lighthouse. Exits non-zero (failing this step, and so this stage) on any
+          # threshold breach — this IS the pipeline's enforcement of those thresholds, there's no
+          # separate assert step. continueOnError is deliberately NOT set: a breached score
+          # should be visible as a failed stage, not silently green.
+          - script: npm run lighthouse
+            displayName: 'Run Lighthouse CI against key URLs'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Lighthouse HTML reports'
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/target/lighthouse'
+              artifact: 'lighthouse-reports'
+              publishLocation: 'pipeline'

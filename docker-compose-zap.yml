@@ -1,0 +1,24 @@
+# OWASP ZAP daemon — security scanning (see CONTRIBUTING.md "Security scanning (OWASP ZAP)").
+# Separate from docker-compose.yml (Selenium Grid) and docker-compose-wiremock.yml, since this is
+# only needed when zapEnabled=true.
+#
+#   docker compose -f docker-compose-zap.yml up -d
+#
+# Runs in daemon mode (no desktop UI) on a single host:port that serves both its own API
+# (security.ZapClient, security.ZapReportGenerator) and the HTTP/HTTPS proxy
+# utils.DriverFactory/api.specs.RequestSpecFactory route traffic through — ZAP's default
+# behaviour when no separate API address/port is configured. api.key is a throwaway local
+# credential for this ephemeral, short-lived container (not a real secret — same idea as
+# hooks.SshTestInfraHooks.TEST_PASSWORD); it must match zapApiKey in dev.properties.
+services:
+  zap:
+    image: zaproxy/zap-stable:2.17.1
+    container_name: zap
+    command: >
+      zap.sh -daemon -host 0.0.0.0 -port 8080
+      -config api.addrs.addr.name=.*
+      -config api.addrs.addr.regex=true
+      -config api.key=changeme-not-a-secret
+      -config api.disablekey=false
+    ports:
+      - "8080:8080"

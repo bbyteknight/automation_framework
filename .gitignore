@@ -4,6 +4,10 @@ target/
 !**/src/test/**/target/
 test-output/
 
+### Lighthouse (Node tooling — see CONTRIBUTING.md "Web performance audits (Lighthouse)") ###
+node_modules/
+.lighthouseci/
+
 ### IntelliJ IDEA ###
 .idea/modules.xml
 .idea/jarRepositories.xml
